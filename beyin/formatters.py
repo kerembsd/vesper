@@ -22,10 +22,24 @@ _CLIENT_LABELS = {
 }
 
 _JEV_MODES = {
-    "off": "kapalı",
-    "shadow": "gölge",
-    "on": "açık",
+    "tr": {"off": "kapalı", "shadow": "gölge", "on": "açık"},
+    "en": {"off": "off", "shadow": "shadow", "on": "on"},
 }
+
+
+def detect_lang(explicit: str | None = None) -> str:
+    """Resolve UI language ('tr' or 'en') from explicit arg, VESPER_LANG, or OS locale."""
+    raw = explicit or os.environ.get("VESPER_LANG") or ""
+    if not raw:
+        for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+            val = os.environ.get(var, "")
+            if val:
+                raw = val
+                break
+    code = raw.strip().lower()
+    if code.startswith("tr"):
+        return "tr"
+    return "en"
 
 
 def supports_color(stream=None, *, no_color: bool = False) -> bool:
@@ -58,25 +72,28 @@ def sanitize_block(value) -> str:
     return str(value if value is not None else "?").replace("\r\n", "\n").translate(_BLOCK_CONTROLS)
 
 
-def _fmt_int(value: int) -> str:
-    """Turkish thousands grouping (5.000)."""
-    return f"{int(value):,}".replace(",", ".")
+def _fmt_int(value: int, lang: str = "en") -> str:
+    formatted = f"{int(value):,}"
+    return formatted.replace(",", ".") if lang == "tr" else formatted
 
 
-def _fmt_bytes(num_bytes: int | float) -> str:
+def _fmt_bytes(num_bytes: int | float, lang: str = "en") -> str:
     size = max(0.0, float(num_bytes))
     if size < 1024:
         return f"{int(size)} B"
     if size < 1024 * 1024:
         return f"{size / 1024:.0f} KB"
-    return f"{size / (1024 * 1024):.1f} MB".replace(".", ",")
+    mb = f"{size / (1024 * 1024):.1f} MB"
+    return mb.replace(".", ",") if lang == "tr" else mb
 
 
-def _fmt_ms(elapsed_ms: float | None) -> str:
+def _fmt_ms(elapsed_ms: float | None, lang: str = "en") -> str:
     if elapsed_ms is None:
         return ""
     if elapsed_ms >= 1000:
-        return f"{elapsed_ms / 1000:.2f} sn".replace(".", ",")
+        if lang == "tr":
+            return f"{elapsed_ms / 1000:.2f} sn".replace(".", ",")
+        return f"{elapsed_ms / 1000:.2f} s"
     return f"{int(round(elapsed_ms))} ms"
 
 
@@ -105,7 +122,7 @@ class _Style:
         return self._wrap("1;36", text)
 
 
-def _format_clients_row(result: dict) -> str:
+def _format_clients_row(result: dict, lang: str) -> str:
     lifecycle = result.get("lifecycle")
     if not isinstance(lifecycle, dict) or not lifecycle:
         return "Claude Code · Codex · Antigravity"
@@ -127,83 +144,122 @@ def _format_clients_row(result: dict) -> str:
         else:
             idle.append(label)
     names = " · ".join(_CLIENT_LABELS.get(n, sanitize_inline(n)) for n in ordered)
+    if lang == "tr":
+        if issues:
+            return f"{names}  ({len(issues)} kontrol bekliyor)"
+        if active and not idle:
+            return f"{names}  ({len(active)}/{len(ordered)} etkin)"
+        if active:
+            return f"{names}  ({len(active)}/{len(ordered)} oturum gözlendi)"
+        return f"{names}  (ilk oturum bekleniyor)"
     if issues:
-        return f"{names}  ({len(issues)} kontrol bekliyor)"
+        return f"{names}  ({len(issues)} need attention)"
     if active and not idle:
-        return f"{names}  ({len(active)}/{len(ordered)} etkin)"
+        return f"{names}  ({len(active)}/{len(ordered)} active)"
     if active:
-        return f"{names}  ({len(active)}/{len(ordered)} oturum gözlendi)"
-    return f"{names}  (ilk oturum bekleniyor)"
+        return f"{names}  ({len(active)}/{len(ordered)} seen)"
+    return f"{names}  (awaiting first session)"
 
 
-def _format_index_row(result: dict) -> str:
+def _format_index_row(result: dict, lang: str) -> str:
     parts = []
     indexed_notes = result.get("indexed_notes")
     if isinstance(indexed_notes, int) and not isinstance(indexed_notes, bool):
-        parts.append(f"{_fmt_int(indexed_notes)} not")
+        if lang == "tr":
+            parts.append(f"{_fmt_int(indexed_notes, lang)} not")
+        else:
+            unit = "note" if indexed_notes == 1 else "notes"
+            parts.append(f"{_fmt_int(indexed_notes, lang)} {unit}")
     storage = result.get("state_storage")
     if isinstance(storage, dict) and isinstance(storage.get("database_bytes"), (int, float)):
-        parts.append(_fmt_bytes(storage["database_bytes"]))
+        parts.append(_fmt_bytes(storage["database_bytes"], lang))
     pending = result.get("pending_events") or 0
     sync_status = result.get("sync_status")
-    if sync_status in ("conflict", "degraded", "error"):
-        parts.append("eşitleme uyarısı")
-    elif pending > 0:
-        parts.append(f"{_fmt_int(pending)} bekleyen olay")
-    elif parts:
-        parts.append("güncel")
+    if lang == "tr":
+        if sync_status in ("conflict", "degraded", "error"):
+            parts.append("eşitleme uyarısı")
+        elif pending > 0:
+            parts.append(f"{_fmt_int(pending, lang)} bekleyen olay")
+        elif parts:
+            parts.append("güncel")
+        else:
+            parts.append("hazır")
     else:
-        parts.append("hazır")
+        if sync_status in ("conflict", "degraded", "error"):
+            parts.append("sync warning")
+        elif pending > 0:
+            unit = "event" if pending == 1 else "events"
+            parts.append(f"{_fmt_int(pending, lang)} pending {unit}")
+        elif parts:
+            parts.append("up to date")
+        else:
+            parts.append("ready")
     return " · ".join(parts)
 
 
-def _format_memory_row(result: dict) -> str:
+def _format_memory_row(result: dict, lang: str) -> str:
     hygiene = result.get("companion_hygiene")
     if not isinstance(hygiene, dict):
-        return "hazır"
+        return "hazır" if lang == "tr" else "ready"
     if hygiene.get("status") == "off":
-        return "kapalı"
+        return "kapalı" if lang == "tr" else "off"
     if hygiene.get("status") == "unavailable":
-        return "ölçülemedi"
+        return "ölçülemedi" if lang == "tr" else "unavailable"
     over = [name for name in (hygiene.get("over_limit") or []) if isinstance(name, str)]
     if over:
-        return f"{len(over)} dosya sınır üstünde ({', '.join(sanitize_inline(n) for n in over[:3])})"
+        joined = ", ".join(sanitize_inline(n) for n in over[:3])
+        if lang == "tr":
+            return f"{len(over)} dosya sınır üstünde ({joined})"
+        unit = "file" if len(over) == 1 else "files"
+        return f"{len(over)} {unit} over limit ({joined})"
     files = hygiene.get("files") if isinstance(hygiene.get("files"), dict) else {}
     bits = []
     for key, short in (("Last-Session.md", "Last-Session"), ("Threads.md", "Threads")):
         entry = files.get(key)
         if isinstance(entry, dict) and isinstance(entry.get("chars"), int) and isinstance(entry.get("limit"), int) and entry["limit"] > 0:
-            bits.append(f"{short} {_fmt_int(entry['chars'])}/{_fmt_int(entry['limit'])}")
+            bits.append(f"{short} {_fmt_int(entry['chars'], lang)}/{_fmt_int(entry['limit'], lang)}")
+    ok_label = "sınır içinde" if lang == "tr" else "within limits"
     if bits:
-        return "sınır içinde  (" + " · ".join(bits) + ")"
-    return "sınır içinde"
+        return f"{ok_label}  (" + " · ".join(bits) + ")"
+    return ok_label
 
 
-def _format_context_row(result: dict) -> str:
+def _format_context_row(result: dict, lang: str) -> str:
     prefs = result.get("preferences")
     if not isinstance(prefs, dict):
-        return "ayar okunamadı"
+        return "ayar okunamadı" if lang == "tr" else "unreadable preferences"
     mode = sanitize_inline(prefs.get("context_mode", "turn"))
     chars = prefs.get("context_chars")
-    chars_txt = f"{_fmt_int(chars)} karakter" if isinstance(chars, int) else "?"
-    sec = "sır süzgeci açık" if prefs.get("secret_filter", True) else "sır süzgeci kapalı"
+    if lang == "tr":
+        chars_txt = f"{_fmt_int(chars, lang)} karakter" if isinstance(chars, int) else "?"
+        sec = "sır süzgeci açık" if prefs.get("secret_filter", True) else "sır süzgeci kapalı"
+    else:
+        chars_txt = f"{_fmt_int(chars, lang)} chars" if isinstance(chars, int) else "?"
+        sec = "secret filter on" if prefs.get("secret_filter", True) else "secret filter off"
     return f"{mode} · {chars_txt} · {sec}"
 
 
-def _format_jev_row(result: dict) -> str:
+def _format_jev_row(result: dict, lang: str) -> str:
     jev = result.get("jev")
     if not isinstance(jev, dict):
-        return "kapalı (isteğe bağlı)"
+        return "kapalı (isteğe bağlı)" if lang == "tr" else "off (optional)"
     mode = jev.get("mode", "off")
     provider = jev.get("provider")
     if jev.get("kill_switch_source") == "env" and jev.get("saved_mode", "off") != "off":
-        return "bu kabukta kapalı (BEYIN_JEV_DISABLE=1)"
+        return "bu kabukta kapalı (BEYIN_JEV_DISABLE=1)" if lang == "tr" else "disabled in shell (BEYIN_JEV_DISABLE=1)"
     if mode == "off":
-        return "kapalı (isteğe bağlı)"
-    mode_label = "gölge (yalnız)" if provider == "laya" and mode in ("shadow", "on") else _JEV_MODES.get(mode, sanitize_inline(mode))
+        return "kapalı (isteğe bağlı)" if lang == "tr" else "off (optional)"
+    modes = _JEV_MODES[lang]
+    if provider == "laya" and mode in ("shadow", "on"):
+        mode_label = "gölge (yalnız)" if lang == "tr" else "shadow (only)"
+    else:
+        mode_label = modes.get(mode, sanitize_inline(mode))
     calls = (jev.get("last_24h") or {}).get("calls", 0)
     prov_txt = f" · {sanitize_inline(provider)}" if provider else ""
-    return f"{mode_label}{prov_txt} · son 24s {_fmt_int(calls)} çağrı"
+    if lang == "tr":
+        return f"{mode_label}{prov_txt} · son 24s {_fmt_int(calls, lang)} çağrı"
+    unit = "call" if calls == 1 else "calls"
+    return f"{mode_label}{prov_txt} · {_fmt_int(calls, lang)} {unit} (24h)"
 
 
 def format_doctor_card(
@@ -214,31 +270,51 @@ def format_doctor_card(
     attention_count: int = 0,
     issue_lines: list[str] | tuple[str, ...] = (),
     use_color: bool = False,
+    lang: str | None = None,
 ) -> str:
     """Render a minimal, single-screen health card for `beyin.py` / `beyin.py doctor`."""
+    resolved_lang = detect_lang(lang)
     st = _Style(use_color)
     ver = sanitize_inline(installed_version or "?")
     lines = [st.bold(f"Vesper · {ver}")]
 
     if attention_count == 0:
-        lines.append(f"{st.ok('●')} Her şey yolunda")
+        ok_msg = "Her şey yolunda" if resolved_lang == "tr" else "All good"
+        lines.append(f"{st.ok('●')} {ok_msg}")
     else:
-        lines.append(f"{st.warn('▲')} Bakmanız gereken {attention_count} konu var")
+        if resolved_lang == "tr":
+            warn_msg = f"Bakmanız gereken {attention_count} konu var"
+        else:
+            unit = "item needs" if attention_count == 1 else "items need"
+            warn_msg = f"{attention_count} {unit} attention"
+        lines.append(f"{st.warn('▲')} {warn_msg}")
 
     rows: list[tuple[str, str]] = []
-    if vault_name:
-        rows.append(("Kasa", sanitize_inline(vault_name)))
-    rows.append(("İstemciler", _format_clients_row(result)))
-    rows.append(("İndeks", _format_index_row(result)))
-    rows.append(("Hafıza", _format_memory_row(result)))
-    rows.append(("Bağlam", _format_context_row(result)))
-    rows.append(("Jev", _format_jev_row(result)))
+    if resolved_lang == "tr":
+        if vault_name:
+            rows.append(("Kasa", sanitize_inline(vault_name)))
+        rows.append(("İstemciler", _format_clients_row(result, resolved_lang)))
+        rows.append(("İndeks", _format_index_row(result, resolved_lang)))
+        rows.append(("Hafıza", _format_memory_row(result, resolved_lang)))
+        rows.append(("Bağlam", _format_context_row(result, resolved_lang)))
+        rows.append(("Jev", _format_jev_row(result, resolved_lang)))
+    else:
+        if vault_name:
+            rows.append(("Vault", sanitize_inline(vault_name)))
+        rows.append(("Clients", _format_clients_row(result, resolved_lang)))
+        rows.append(("Index", _format_index_row(result, resolved_lang)))
+        rows.append(("Memory", _format_memory_row(result, resolved_lang)))
+        rows.append(("Context", _format_context_row(result, resolved_lang)))
+        rows.append(("Jev", _format_jev_row(result, resolved_lang)))
 
     cov = result.get("receipt_coverage")
     if isinstance(cov, dict) and (cov.get("total") or 0) > 0:
         ratio = cov.get("ratio")
         pct = int(round(ratio * 100)) if ratio is not None else 0
-        rows.append(("Kayıtlar", f"%{pct} ({cov.get('covered', 0)}/{cov.get('total', 0)} oturum)"))
+        if resolved_lang == "tr":
+            rows.append(("Kayıtlar", f"%{pct} ({cov.get('covered', 0)}/{cov.get('total', 0)} oturum)"))
+        else:
+            rows.append(("Receipts", f"{pct}% ({cov.get('covered', 0)}/{cov.get('total', 0)} sessions)"))
 
     lines.append("")
     label_width = 12
@@ -249,11 +325,16 @@ def format_doctor_card(
     cleaned_issues = [sanitize_inline(line) for line in issue_lines if line and str(line).strip()]
     if cleaned_issues:
         lines.append("")
-        lines.append(st.warn("Dikkat"))
+        lines.append(st.warn("Dikkat" if resolved_lang == "tr" else "Attention"))
         for item in cleaned_issues:
             lines.append(f"  {st.warn('·')} {item}")
         lines.append("")
-        lines.append(st.dim("  Ayrıntı: python3 beyin.py doctor --verbose  ·  JSON: --json"))
+        hint = (
+            "  Ayrıntı: python3 beyin.py doctor --verbose  ·  JSON: --json"
+            if resolved_lang == "tr"
+            else "  Details: python3 beyin.py doctor --verbose  ·  JSON: --json"
+        )
+        lines.append(st.dim(hint))
 
     return "\n".join(lines)
 
@@ -264,8 +345,10 @@ def format_sync_summary(
     elapsed_ms: float | None = None,
     extra_lines: list[str] | tuple[str, ...] = (),
     use_color: bool = False,
+    lang: str | None = None,
 ) -> str:
     """Render a crisp single-line summary for `beyin.py sync` (plus warnings only if any)."""
+    resolved_lang = detect_lang(lang)
     st = _Style(use_color)
     status = str(result.get("status") or "succeeded")
     indexed = result.get("indexed")
@@ -275,37 +358,65 @@ def format_sync_summary(
 
     metrics: list[str] = []
     if isinstance(indexed, int):
-        metrics.append(f"{_fmt_int(indexed)} not")
+        if resolved_lang == "tr":
+            metrics.append(f"{_fmt_int(indexed, resolved_lang)} not")
+        else:
+            unit = "note" if indexed == 1 else "notes"
+            metrics.append(f"{_fmt_int(indexed, resolved_lang)} {unit}")
     if isinstance(deleted, int) and deleted > 0:
-        metrics.append(f"{_fmt_int(deleted)} silindi")
+        label = "silindi" if resolved_lang == "tr" else "removed"
+        metrics.append(f"{_fmt_int(deleted, resolved_lang)} {label}")
 
     passages = result.get("passages")
     if isinstance(passages, dict):
         p_status = passages.get("status")
         if p_status == "complete":
-            metrics.append(f"{_fmt_int(passages.get('records', 0))} pasaj")
+            recs = passages.get("records", 0)
+            if resolved_lang == "tr":
+                metrics.append(f"{_fmt_int(recs, resolved_lang)} pasaj")
+            else:
+                unit = "passage" if recs == 1 else "passages"
+                metrics.append(f"{_fmt_int(recs, resolved_lang)} {unit}")
         elif p_status == "pending":
-            metrics.append("pasaj önbelleği tamamlanamadı")
+            metrics.append("pasaj önbelleği tamamlanamadı" if resolved_lang == "tr" else "passage cache incomplete")
         elif p_status:
-            metrics.append(f"pasaj hatası: {sanitize_inline(passages.get('error', p_status))}")
+            err = sanitize_inline(passages.get("error", p_status))
+            metrics.append(f"pasaj hatası: {err}" if resolved_lang == "tr" else f"passage error: {err}")
 
     if conflicts:
-        metrics.append(f"{len(conflicts)} çakışma")
+        if resolved_lang == "tr":
+            metrics.append(f"{len(conflicts)} çakışma")
+        else:
+            unit = "conflict" if len(conflicts) == 1 else "conflicts"
+            metrics.append(f"{len(conflicts)} {unit}")
     if status != "succeeded" and warnings:
-        metrics.append(f"{len(warnings)} uyarı")
+        if resolved_lang == "tr":
+            metrics.append(f"{len(warnings)} uyarı")
+        else:
+            unit = "warning" if len(warnings) == 1 else "warnings"
+            metrics.append(f"{len(warnings)} {unit}")
 
-    time_txt = _fmt_ms(elapsed_ms)
+    time_txt = _fmt_ms(elapsed_ms, resolved_lang)
     if time_txt:
         metrics.append(time_txt)
 
     detail = " · ".join(metrics)
-    if status == "succeeded":
-        header = f"{st.ok('●')} Eşitleme tamam" + (f"  {st.dim('·')}  {detail}" if detail else "")
-    elif status == "conflict":
-        header = f"{st.warn('▲')} Eşitleme çakışmayla durdu" + (f"  {st.dim('·')}  {detail}" if detail else "")
+    if resolved_lang == "tr":
+        if status == "succeeded":
+            title = f"{st.ok('●')} Eşitleme tamam"
+        elif status == "conflict":
+            title = f"{st.warn('▲')} Eşitleme çakışmayla durdu"
+        else:
+            title = f"{st.warn('▲')} Eşitleme uyarılarla tamamlandı"
     else:
-        header = f"{st.warn('▲')} Eşitleme uyarılarla tamamlandı" + (f"  {st.dim('·')}  {detail}" if detail else "")
+        if status == "succeeded":
+            title = f"{st.ok('●')} Sync complete"
+        elif status == "conflict":
+            title = f"{st.warn('▲')} Sync stopped on conflict"
+        else:
+            title = f"{st.warn('▲')} Sync completed with warnings"
 
+    header = title + (f"  {st.dim('·')}  {detail}" if detail else "")
     lines = [header]
     cleaned_extra = [sanitize_inline(line) for line in extra_lines if line and str(line).strip()]
     if cleaned_extra:
@@ -332,7 +443,7 @@ def _extract_title(record: dict) -> str:
         if stem.lower().endswith(".md"):
             stem = stem[:-3]
         return sanitize_inline(stem)
-    return "Not"
+    return "Note"
 
 
 def _highlight_terms(text: str, query: str, style: _Style) -> str:
@@ -354,7 +465,6 @@ def _clean_excerpt(text: str, *, max_chars: int = 240, max_lines: int = 3) -> li
     if not safe:
         return []
     raw_lines = [line.strip() for line in safe.splitlines() if line.strip()]
-    # Drop a leading H1 if it just repeats the note title line.
     if len(raw_lines) > 1 and raw_lines[0].startswith("# "):
         raw_lines = raw_lines[1:]
     cleaned_lines = []
@@ -383,23 +493,32 @@ def format_search_results(
     project: str | None = None,
     client: str | None = None,
     use_color: bool = False,
+    lang: str | None = None,
 ) -> str:
-    """Render minimal, scannable search results for `beyin.py ara`."""
+    """Render minimal, scannable search results for `beyin.py search` / `ara`."""
+    resolved_lang = detect_lang(lang)
     st = _Style(use_color)
     meta_parts = []
     if client:
         meta_parts.append(_CLIENT_LABELS.get(client, sanitize_inline(client)))
     if project:
-        meta_parts.append(f"proje: {sanitize_inline(project)}")
-    time_txt = _fmt_ms(elapsed_ms)
+        prefix = "proje" if resolved_lang == "tr" else "project"
+        meta_parts.append(f"{prefix}: {sanitize_inline(project)}")
+    time_txt = _fmt_ms(elapsed_ms, resolved_lang)
     if time_txt:
         meta_parts.append(time_txt)
     meta = f"  {st.dim('· ' + ' · '.join(meta_parts))}" if meta_parts else ""
 
     if not records:
-        return f"{st.dim('○')} Eşleşme bulunamadı{meta}"
+        empty_msg = "Eşleşme bulunamadı" if resolved_lang == "tr" else "No matches found"
+        return f"{st.dim('○')} {empty_msg}{meta}"
 
-    lines = [f"{st.ok('●')} {len(records)} sonuç{meta}"]
+    if resolved_lang == "tr":
+        header_count = f"{len(records)} sonuç"
+    else:
+        unit = "result" if len(records) == 1 else "results"
+        header_count = f"{len(records)} {unit}"
+    lines = [f"{st.ok('●')} {header_count}{meta}"]
     for idx, rec in enumerate(records, 1):
         title = _extract_title(rec)
         source = sanitize_inline(rec.get("source") or "")

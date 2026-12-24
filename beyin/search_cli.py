@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from beyin.core import MemoryStore, context_project
-from beyin.formatters import format_search_results, sanitize_inline, supports_color
+from beyin.formatters import detect_lang, format_search_results, sanitize_inline, supports_color
 import beyin.preferences as preferences
 
 VALID_CLIENTS = ("codex", "claude", "antigravity")
@@ -175,11 +175,16 @@ def run_search(
             return 0
 
         # Interactive REPL mode
+        lang = detect_lang()
         if not as_json:
-            print(f"Vesper · yerel arama ({vault.name})  [çıkış: Enter]")
+            if lang == "tr":
+                print(f"Vesper · yerel arama ({vault.name})  [çıkış: Enter]")
+            else:
+                print(f"Vesper · local search ({vault.name})  [exit: Enter]")
+        prompt_str = "\nara › " if lang == "tr" else "\nsearch › "
         while True:
             try:
-                raw = input("\nara › ")
+                raw = input(prompt_str)
             except (EOFError, KeyboardInterrupt):
                 if not as_json:
                     print()

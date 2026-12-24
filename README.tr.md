@@ -46,9 +46,13 @@ python3 -B kur.py --vault /yol/kasa --state /yol/state
 
 ### Dil
 
-Ajanın senin dilinde iletişim kurması için **ek bir ayar yapmana gerek yoktur.** Hangi dilde yazarsan ajan (Claude Code, Codex veya Antigravity) o dilde yanıt verir ve dil tercihini `Core.md` içine kaydedip sonraki oturumlarda da korur.
+Ajanın senin dilinde iletişim kurması için **ek bir ayar yapmana gerek yoktur:**
 
-> **Not:** Yerleşik insan CLI çıktıları (`doctor`, `sync`, `ara`), yönetilen beceri yönergeleri (`beceriler/`) ve başlangıç şablonları şu an Türkçe olarak yazılmıştır; makine okunur `--json` çıktıları İngilizcedir. Güncel modeller beceri yönergelerini konuşma dilinden bağımsız olarak sorunsuz okur. Notların ile sohbet ettiğin dil farklıysa (ör. sohbet Türkçe, notlar İngilizce), boş aramalarda çeviriyle yeniden denemesi için isteğe bağlı olarak `python3 beyin.py preferences --note-language en` tanımlayabilirsin.
+- **Ajanla sohbet:** Hangi dilde yazarsan ajan (Claude Code, Codex veya Antigravity) o dilde yanıt verir ve dil tercihini `Core.md` içine kaydedip sonraki oturumlarda da korur.
+- **CLI çıktıları:** Sağlık kartı (`doctor`), eşitleme özeti (`sync`) ve yerel arama (`ara` / `search`) sistem diline göre otomatik olarak Türkçe veya İngilizce görünür; istenirse `VESPER_LANG=tr` veya `VESPER_LANG=en` ile seçilebilir.
+- **Farklı dilde notlar (isteğe bağlı):** Notların ile sohbet ettiğin dil farklıysa (ör. sohbet Türkçe, notlar İngilizce), boş aramalarda çeviriyle yeniden denemesi için `python3 beyin.py preferences --note-language en` tanımlayabilirsin.
+
+> **Not:** Yönetilen beceri yönergeleri (`beceriler/`), başlangıç şablonları ve ayrıntılı `--verbose` dökümü şu an Türkçe yazılmıştır; makine okunur `--json` çıktıları İngilizcedir. Güncel modeller beceri yönergelerini konuşma dilinden bağımsız olarak sorunsuz okur.
 
 ### Kaldırma
 

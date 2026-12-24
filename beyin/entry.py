@@ -2356,8 +2356,8 @@ def main(argv=None):
     if argv == ['--version']:
         return _print_version(force_json)
     found_command, default_doctor = _scan_leading_argv(argv)
-    if found_command == 'saglik':
-        argv = ['doctor' if arg == 'saglik' else arg for arg in argv]
+    if found_command in ('saglik', 'health'):
+        argv = ['doctor' if arg in ('saglik', 'health') else arg for arg in argv]
         found_command = 'doctor'
     verbose = False
     if found_command in (None, 'doctor', 'sync', 'recover-views'):
@@ -2429,9 +2429,9 @@ def main(argv=None):
                       'mutlak bir yol degil; vault baska bir isletim sisteminden esitlenmis olabilir. Bu makinenin '
                       'varsayilan state klasoru kullaniliyor: ' + plain_text(state) + '. Kalici duzeltme: bu makinede '
                       'kur.py ile kur; hook komutlari da boylece bu makineye baglanir.', file=sys.stderr)
-        if argv and argv[0] == 'ara':
+        if argv and argv[0] in ('ara', 'search'):
             import beyin.search_cli as search_cli
-            return search_cli.run_search(vault, state, argv[1:], force_json=force_json, prog='beyin.py ara')
+            return search_cli.run_search(vault, state, argv[1:], force_json=force_json, prog='beyin.py ' + argv[0])
         if argv and argv[0] in ('bagla', 'ayir', 'durum', 'kapi'):
             # Kapı: link a project folder from inside it; its own small CLI, no index or sync engine.
             import beyin.kapi as kapi
