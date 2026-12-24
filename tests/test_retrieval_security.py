@@ -12,15 +12,15 @@ import unicodedata
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-KUR = REPO_ROOT / "kur.py"
-LOCAL_SEARCH = REPO_ROOT / "arama" / "local_search.py"
+INSTALL = REPO_ROOT / "install.py"
+LOCAL_SEARCH = REPO_ROOT / "search" / "local_search.py"
 
 
 def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_"))
+        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_", "VESPER_"))
     }
     env["HOME"] = str(home)
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
@@ -52,10 +52,10 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.state = self.tmp / "state"
         self.vault.mkdir()
         self.env = _clean_env(self.home, lang="en")
-        inst = _run([sys.executable, "-B", str(KUR), "--vault", str(self.vault), "--state", str(self.state)], cwd=REPO_ROOT, env=self.env)
+        inst = _run([sys.executable, "-B", str(INSTALL), "--vault", str(self.vault), "--state", str(self.state)], cwd=REPO_ROOT, env=self.env)
         self.assertEqual(inst.returncode, 0, inst.stderr)
         self._seed_vault()
-        sync = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync", "--passages"], cwd=self.vault, env=self.env)
+        sync = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync", "--passages"], cwd=self.vault, env=self.env)
         self.assertEqual(sync.returncode, 0, sync.stderr)
 
     def tearDown(self) -> None:
@@ -99,7 +99,7 @@ class RetrievalSecurityTest(unittest.TestCase):
     def test_search_common_terms_and_privacy_isolation(self) -> None:
         for query in ("atlas", "mimari", "karar", "gorusme"):
             res = _run(
-                [sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--json", query],
+                [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json", query],
                 cwd=self.vault,
                 env=self.env,
             )
@@ -113,7 +113,7 @@ class RetrievalSecurityTest(unittest.TestCase):
 
         # Public audience must hide internal notes
         pub = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "context", "--harness", "claude", "--audience", "public", "CANARY_PUBLIC_1111 Atlas"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "context", "--harness", "claude", "--audience", "public", "CANARY_PUBLIC_1111 Atlas"],
             cwd=self.vault,
             env=self.env,
         )
@@ -125,8 +125,8 @@ class RetrievalSecurityTest(unittest.TestCase):
     def test_search_leading_flags_json_repl_and_local_search(self) -> None:
         # Leading --vault / --state flags must dispatch to search / ara
         for cmd in (
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "--vault", str(self.vault), "search", "--json", "atlas"],
-            [sys.executable, "-B", str(self.vault / "beyin.py"), f"--vault={self.vault}", "ara", "--json", "atlas"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "--vault", str(self.vault), "search", "--json", "atlas"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), f"--vault={self.vault}", "ara", "--json", "atlas"],
             [sys.executable, "-B", str(LOCAL_SEARCH), "--vault", str(self.vault), "--json", "atlas"],
         ):
             res = _run(cmd, cwd=self.tmp, env=self.env)
@@ -135,7 +135,7 @@ class RetrievalSecurityTest(unittest.TestCase):
 
         # --json REPL must not leak `search ›` prompt into stdout
         repl = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--json"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json"],
             cwd=self.vault,
             env=self.env,
             stdin="atlas\n:q\n",
@@ -145,7 +145,7 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertGreater(json.loads(repl.stdout)["count"], 0)
 
         empty_repl = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--json"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json"],
             cwd=self.vault,
             env=self.env,
             stdin="",
@@ -155,7 +155,7 @@ class RetrievalSecurityTest(unittest.TestCase):
 
         # Terminal ANSI / bidi sanitization in human search output
         san = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--no-color", "sanitize"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--no-color", "sanitize"],
             cwd=self.vault,
             env=self.env,
         )
@@ -166,7 +166,7 @@ class RetrievalSecurityTest(unittest.TestCase):
 
         # Literal --json after `--` must not be stripped
         lit = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--", "--json"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--", "--json"],
             cwd=self.vault,
             env=self.env,
         )
@@ -174,15 +174,15 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertNotIn('"records":', lit.stdout)
 
     def test_search_and_local_search_locale_en_tr(self) -> None:
-        en_help = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--help"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+        en_help = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--help"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
         self.assertEqual(en_help.returncode, 0)
         self.assertIn("Offline, read-only search", en_help.stdout)
 
-        tr_err = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="tr"))
+        tr_err = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="tr"))
         self.assertEqual(tr_err.returncode, 2)
         self.assertIn("1 ile 30 arasında", tr_err.stderr)
 
-        en_err = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+        en_err = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
         self.assertEqual(en_err.returncode, 2)
         self.assertIn("between 1 and 30", en_err.stderr)
 
@@ -196,23 +196,23 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertIn("Usage: local_search.py", ls_missing_help.stdout)
 
         # search --json returns JSON error on invalid flags
-        bad_flag = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--json", "--client", "bogus", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+        bad_flag = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json", "--client", "bogus", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
         self.assertEqual(bad_flag.returncode, 2)
         self.assertEqual(json.loads(bad_flag.stderr)["error"], "SystemExit")
 
     def test_fastpath_tracks_state_index_and_vault_exclusions_and_ingest_secret_filter(self) -> None:
         sys.path.insert(0, str(REPO_ROOT))
-        from beyin.fastpath import save_vault_signature, vault_is_clean
+        from vesper.fastpath import save_vault_signature, vault_is_clean
 
-        self.assertEqual(_run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env).returncode, 0)
+        self.assertEqual(_run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env).returncode, 0)
         save_vault_signature(self.vault, self.state)
         self.assertTrue(vault_is_clean(self.vault, self.state))
 
         for path in (
             self.state / "index.json",
             self.state / "index-root.json",
-            self.vault / ".beyin-exclusions.json",
-            self.vault / ".beyin-remote.json",
+            self.vault / ".vesper-exclusions.json",
+            self.vault / ".vesper-remote.json",
         ):
             path.write_text('{"excluded_dirs": []}\n', encoding="utf-8")
             self.assertFalse(vault_is_clean(self.vault, self.state), f"vault_is_clean stayed True after writing {path.name}")
@@ -220,11 +220,11 @@ class RetrievalSecurityTest(unittest.TestCase):
             self.assertTrue(vault_is_clean(self.vault, self.state))
 
         # ingest respects secret_filter when enabled
-        pref = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "preferences", "--secret-filter", "on"], cwd=self.vault, env=self.env)
+        pref = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "preferences", "--secret-filter", "on"], cwd=self.vault, env=self.env)
         self.assertEqual(pref.returncode, 0, pref.stderr)
         fake_key = "sk-test-" + "FAKE1234567890abcdefghijklmnop"
         ing = _run(
-            [sys.executable, "-B", str(self.vault / "beyin.py"), "--json", "ingest", "--file", "-"],
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "--json", "ingest", "--file", "-"],
             cwd=self.vault,
             env=self.env,
             stdin=json.dumps({
@@ -254,24 +254,24 @@ class RetrievalSecurityTest(unittest.TestCase):
         (self.vault / ".claude" / "scripts" / "msvcrt.py").write_text(decoy_code, encoding="utf-8")
 
         for args in (["doctor", "--json"], ["sync", "--json"], ["search", "--json", "atlas"]):
-            res = _run([sys.executable, "-B", str(self.vault / "beyin.py"), *args], cwd=self.vault, env=self.env)
+            res = _run([sys.executable, "-B", str(self.vault / "vesper.py"), *args], cwd=self.vault, env=self.env)
             self.assertEqual(res.returncode, 0, f"{args}: {res.stderr}")
             self.assertFalse(marker.exists(), f"decoy executed during {args}")
 
-        # import_bypasses must catch beyin/* package folder and .so shadows
+        # import_bypasses must catch vesper/* package folder and .so shadows
         sys.path.insert(0, str(REPO_ROOT))
-        from beyin import install as installer
-        shadow_pkg = self.vault / ".claude" / "scripts" / "beyin" / "core"
+        from vesper import install as installer
+        shadow_pkg = self.vault / ".claude" / "scripts" / "vesper" / "core"
         shadow_pkg.mkdir(parents=True)
         (shadow_pkg / "__init__.py").write_text(decoy_code, encoding="utf-8")
-        shadow_so = self.vault / ".claude" / "scripts" / "beyin" / "cli.cpython-315-darwin.so"
+        shadow_so = self.vault / ".claude" / "scripts" / "vesper" / "cli.cpython-315-darwin.so"
         shadow_so.write_bytes(b"fake")
         _, shadows = installer.import_bypasses(
             self.vault,
-            [".claude/scripts/beyin/core.py", ".claude/scripts/beyin/cli.py", ".claude/scripts/beyin_v3_hook.py"],
+            [".claude/scripts/vesper/core.py", ".claude/scripts/vesper/cli.py", ".claude/scripts/vesper_hook.py"],
         )
-        self.assertIn(".claude/scripts/beyin/core", shadows)
-        self.assertIn(".claude/scripts/beyin/cli.cpython-315-darwin.so", shadows)
+        self.assertIn(".claude/scripts/vesper/core", shadows)
+        self.assertIn(".claude/scripts/vesper/cli.cpython-315-darwin.so", shadows)
 
 
 if __name__ == "__main__":

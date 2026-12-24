@@ -1,0 +1,1080 @@
+"""Passage-level retrieval for the per-turn strict path (#83). No model, no new dependency.
+
+Note-level strict scoring collapses a whole note into one token set. The log(10 + vocabulary)
+divisor then pushes rich, legitimate notes under STRICT_MIN_WEIGHT even when they contain
+every query word, a long note that shares everything can still win, and a winning long
+note is delivered as its opening characters rather than the part that matched.
+
+Here the unit of competition is a Markdown block. A block cannot match everything, and the
+delivered text is the matching block itself: a verbatim slice of the source plus its
+heading path. Admission uses block-frequency idf (the scale FLOOR was calibrated on);
+ranking among admitted sources uses source-level frequency, so a term's weight does not
+depend on how many blocks its note happens to be split into. Coverage (shared / query
+terms) rewards answering most of the question, but its denominator is capped so that a
+long, chatty prompt is not ruled out merely for being long.
+
+The index is derived data in the runtime state directory, never in the vault, stored as
+JSON (never pickle) and re-tokenised per record only when that record changes. A cold
+index is built in bounded steps: a turn that runs out of BUILD_SECONDS keeps its progress
+and falls back to the note-level path, so a large vault can never time the hook out.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+import time
+import unicodedata
+
+from vesper.core_text import HARNESSES, MIN_CONTEXT_TEXT, STOPWORDS, _allowed_statuses, _fold, _json, _name_match_score, _query_compounds, _query_roots, _status_allowed, _strict_terms, _tokens, pack_context, pack_widened
+from vesper.blocks import BLOCK_TARGET, BLOCK_OVERLAP, HEAD_TITLE_CHARS, _STRICT_PARTICLE_SURFACES, _HEADING, _FENCE, _SENTENCE, _heading, _BULLET_LINE, _windows, split_blocks, _partial
+from vesper.core_text import _particle_stripped_tokens
+
+try:
+    from vesper.core_text import _check_deadline, _context_deadline
+except ImportError:  # Older cores have no hook deadline.
+    _context_deadline = None
+
+    def _check_deadline():
+        pass
+
+try:
+    from vesper.core_text import _detail_terms, _link_topic, _link_weight, _specific_names
+except ImportError:  # Interrupted update with a 3.25.2 core. Only ranking refinements are optional.
+    def _detail_terms(terms):
+        return frozenset()
+
+    def _specific_names(names, matches, wanted):
+        return names
+
+    def _link_topic(query, terms):
+        return query, frozenset()
+
+    def _link_weight(shared, link_terms):
+        return 1.0
+
+
+# #83 chose 0.15 on one 263-note Turkish vault without a coverage cap. With the cap, on a
+# second 1,285-note vault 0.20 is the lowest floor that keeps everyday and agent-command
+# noise at or below the note-level path (0.15 exceeds it on both)
+# has the numbers. Measure yours with scripts/evaluate_v3_passages.py and set
+# strict_floor in the runtime retrieval.json.
+FLOOR = 0.20
+MIN_SHARED = 2  # Multiword queries; one-word queries require one match at the same floor.
+COVERAGE_CAP = 4
+# V3's default strict exclusions. receipts/ remains excluded even with strict_keep.
+DEFAULT_EXCLUDE = ("daily/", "receipts/")
+CONFIG_NAME = "retrieval.json"
+CACHE_NAME = "passages.json"
+CACHE_VERSION = 2  # 2: each passage also stores its head-only tokens
+# A mixed 8.6k-note pool can exceed 100 MiB. Rejecting its last atomic
+# write leaves every future turn rebuilding the same tail.
+CACHE_MAX_BYTES = 128 * 1024 * 1024
+MAX_EXCLUDES = 64
+# Tokenising budget per call for records the cache does not know yet. At least one record
+# is always processed, so progress is guaranteed on any machine.
+BUILD_SECONDS = 1.0
+# Tokenising per saved step of warm() (vesper.py sync --passages), which has no hook budget: a
+# stopped warm-up keeps all but its last step, and a large cache is not rewritten every second.
+WARM_STEP_SECONDS = 5.0
+# The deadline is checked between records, so one record's work is bounded on its own: its
+# metadata and heading-path tokens are copied into every passage, and a note with a huge title,
+# facts or headings, tens of thousands of tiny paragraphs or megabytes of text must neither hold
+# a turn past the hook budget nor yield an entry too large for the cache (then every turn would
+# rebuild it). Ordinary prose, logs and FAQs stay below every limit and are indexed as before.
+META_CHARS = 16384  # title and facts text tokenised for a record's metadata
+META_TOKENS = 256  # metadata tokens per record; source and title come first
+META_TOKEN_CHARS = 2048  # total characters of those tokens; a longer token is left out
+PASSAGE_TEXT_CHARS = 1_000_000  # leading text of a record that is split into passages
+MAX_PASSAGES = 1024  # passages per record; above it adjacent short blocks are merged
+# Bytes that the heading path, the heading and metadata tokens and the list itself add to every
+# passage of one record in the cache, summed over its passages: at most COPY_BYTES plus COPY_FACTOR
+# times the UTF-8 size of the indexed text. Above it adjacent short blocks are merged too. The
+# allowance grows with the note rather than being a flat amount per note, so many small notes
+# cannot fill the cache with copies of their titles and headings. Copies are measured as stored
+# (JSON-escaped, UTF-8), the unit of CACHE_MAX_BYTES: a control character in a heading is six
+# bytes there and an emoji four.
+COPY_BYTES = 2048
+COPY_FACTOR = 8
+PASSAGE_OVERHEAD = 32  # list brackets, quotes and offsets of one passage in the cache
+
+
+# A prompt that is only an acknowledgement or a continuation ("evet", "tamam, devam", "Yes, done") names no topic, yet
+# almost any note shares one of those words. When every strict term left after the usual filtering is one of
+# them, nothing is injected. A single other word (a topic, an identifier, "durum") keeps the prompt alive.
+# Compared as stems; commands that name an object or a tool (kur, sil, commitle, pushla) are not in the list.
+ACK_WORDS = _tokens("evet hayır tamam peki olur devam bitti onayla onaylıyorum hepsi hepsini yap "
+                    "yapar yapalım eder edelim olsun teşekkürler sağol ok okay yes done go continue")
+
+
+# Turkish particles, discourse fillers, and closed-class question clitics/wrappers: exact folded
+# surfaces removed from the strict query before stemming so derived nouns ("nedensellik", "nedenleri",
+# "kaçış", "hak") stay untouched while question wrappers stop diluting coverage.
+
+
+
+
+# Hyphenated identifiers (D-68, ADR-0007, CVE-2026-109619): the letters (one character is enough) and
+# the short numbers are dropped by the strict term filter, so such a prompt reaches the index with no term
+# at all. The lowercase hyphenated form and the catenated form (d-68, d68) are emitted on both sides, and a
+# prompt's identifier is one term whose alternative is the catenated form. A Turkish apostrophe suffix
+# (D-68'i) ends the match at the last digit. A one-digit number (utf-8, gpt-4) is an
+# encoding or version designator, not an identifier: the two-term gate stays for it (#430). Plain letter+digit words (d68, s2) and hex ids already tokenize.
+_IDENTIFIER = re.compile(r"(?<![a-z0-9-])[a-z]{1,10}-[0-9]{2,10}(?:-[0-9]{1,10})*(?![a-z0-9])")
+
+
+def _identifier_tokens(text):
+    """Hyphenated identifiers of text, each as its hyphenated and its catenated spelling."""
+    out = set()
+    for match in _IDENTIFIER.finditer(str(text).casefold().replace("\u2010", "-")):
+        out.add(match.group())
+        out.add(match.group().replace("-", ""))
+    return out
+
+
+def _passage_tokens(text):
+    return _tokens(text) | _identifier_tokens(text)
+
+
+_SECOND_LEVEL_TLDS = frozenset(("co", "com", "net", "org", "gov", "edu", "ac"))
+_URL_USERINFO = re.compile(r"([a-z][a-z0-9+.-]{0,15}://)[^\s/@]+@", re.I)
+_DOTTED_RUN = re.compile(r"[\w.-]+")
+
+
+def _dotted_text(text):
+    """The same Unicode spelling and word boundaries on both sides of a match."""
+    return unicodedata.normalize("NFC", text).casefold().replace("i\u0307", "i")
+
+
+def _query_dotted_names(query):
+    """Dotted host/file identifiers from the raw query (before URL cleaning), bounded and deduped."""
+    text = str(query or "")
+    if "." not in text:
+        return ()
+    if "://" in text and "@" in text:
+        text = _URL_USERINFO.sub(r"\1", text)
+    out = []
+    for match in _DOTTED_RUN.finditer(_dotted_text(text)):
+        raw = match.group().strip(".")
+        if "." not in raw or ".." in raw or len(raw) > 128 or not any(ch.isalpha() for ch in raw):
+            continue
+        if re.fullmatch(r"v[0-9]+(?:\.[0-9]+)+", raw):
+            continue
+        labels = raw.split(".")
+        if labels[0] == "www" and len(labels) >= 3:
+            labels, raw = labels[1:], ".".join(labels[1:])
+        if all(any(ch.isalnum() for ch in lb) for lb in labels) and raw not in out:
+            out.append(raw)
+            if len(out) >= 8:
+                break
+    return tuple(out)
+
+
+def _dotted_subparts(name):
+    """Meaningful 2+ label dotted sub-names of `name` (skipping bare second-level TLDs like co.uk)."""
+    labels = name.split(".")
+    if len(labels) < 3:
+        return ()
+    cc_second = len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL_TLDS
+    slices = [labels[i:] for i in range(1, len(labels) - 1)
+              if not (len(labels) - i == 2 and labels[i] in _SECOND_LEVEL_TLDS and len(labels[-1]) == 2)]
+    slices += [labels[:i] for i in range(len(labels) - 1, 1, -1) if not (cc_second and i == len(labels) - 1)]
+    return tuple(dict.fromkeys(".".join(s) for s in slices if any(ch.isalpha() for ch in "".join(s))))
+
+
+def _compile_dotted_patterns(dotted_names):
+    return [(re.compile(r"(?<![\w.-])(?:www\.)?" + re.escape(n) + r"(?![\w-]|\.[\w-])"),
+             re.compile(r"(?<![\w-])(?:" + "|".join(re.escape(p) for p in (*_dotted_subparts(n), n)) + r")(?![\w-])"))
+            for n in (dotted_names or ())[:8] if isinstance(n, str) and "." in n and len(n) <= 128]
+
+
+def _dotted_match_score(passage, patterns, meta_cache):
+    """Ranking bonus (+2.0 exact, +1.0 sub-part) on already-admitted passages only."""
+    record, head, start, end, _ = passage
+    meta = meta_cache.get(record["id"])
+    if meta is None:
+        aliases = record.get("aliases")
+        aka = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str)) if isinstance(aliases, list) else ""
+        source = str(record.get("source", ""))[:META_CHARS]
+        title = str(record.get("title", ""))[:META_CHARS]
+        # Bound metadata work to one scan per source even when many passages qualify.
+        fields = _dotted_text(f"{source}\n{title}\n{aka}")
+        meta = meta_cache[record["id"]] = tuple(2 if exact.search(fields) else 1 if partial.search(fields) else 0
+                                               for exact, partial in patterns)
+    hay = _dotted_text(f"{head}\n{record['text'][start:end]}")
+    return sum(2 if score == 2 or exact.search(hay) else 1 if score or partial.search(hay) else 0
+               for score, (exact, partial) in zip(meta, patterns))
+
+
+def dotted_record_scores(query, ranked):
+    """The same signal for admitted explicit matches, with bounded text work per source."""
+    patterns = _compile_dotted_patterns(_query_dotted_names(query))
+    if not patterns:
+        return {}
+    return {record["id"]: _dotted_match_score((record, "", 0, META_CHARS, ""), patterns, {})
+            for _, record in ranked}
+
+
+def _clean_query_urls(query):
+    """Clean scheme hosts and bare www, generic-TLD or second-level ccTLD hosts.
+    Other dotted words and URL paths remain unchanged."""
+    pattern = r"(?<![\w.@/-])(?:(?P<scheme>[a-z][a-z0-9+.-]*://)(?:[^\s/@]+@)?(?P<host>[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::\d+)?|(?P<bare>(?:[a-z0-9-]+\.)+[a-z]{2,6}))(?![\w-]|\.[a-z0-9])"
+
+    def clean(match):
+        host = (match.group("host") or match.group("bare")).lower()
+        labels = host.split(".")
+        second_levels = {"co", "com", "net", "org", "gov", "edu", "ac"}
+        if (not match.group("scheme") and labels[0] != "www"
+                and labels[-1] not in {"com", "net", "org", "io", "dev", "app", "ai", "info", "xyz"}
+                and not (len(labels[-1]) == 2 and labels[-2] in second_levels)):
+            return match.group()
+        if len(labels) == 4 and all(label.isdigit() for label in labels):
+            return " "
+        if len(labels) > 1:
+            tld = labels.pop()
+            if len(tld) == 2 and labels[-1] in second_levels:
+                labels.pop()
+        return " ".join(label for label in labels if label != "www") + " "
+
+    return re.sub(pattern, clean, query, flags=re.IGNORECASE)
+
+
+def _query_terms(query, ignored):
+    """(terms, compounds) of a strict query: _query_compounds plus the query's hyphenated identifiers."""
+    query = _clean_query_urls(query)
+    terms, compounds = _query_compounds(query, _strict_terms(_particle_stripped_tokens(query) - ignored))
+    owner = {value: key for key, value in compounds.items()}
+    for identifier in sorted(_identifier_tokens(query)):
+        if "-" not in identifier:
+            continue
+        terms.add(identifier)
+        joined = identifier.replace("-", "")
+        if joined in terms:
+            continue
+        # _query_compounds already attaches joined (e.g. adr0007) to a component part (adr, 100);
+        # rebind it to the identifier so search() matches it even when the part also appears alone.
+        previous = owner.get(joined)
+        if previous is not None and not _IDENTIFIER.fullmatch(previous):
+            del compounds[previous]
+            owner.pop(joined, None)
+        if joined not in owner:
+            compounds[identifier] = joined
+            owner[joined] = identifier
+    return terms, compounds
+
+
+def topicless(query, project=None):
+    """Can the strict passage gate already abstain before any source reads?"""
+    terms, _ = _query_terms(query, STOPWORDS | _tokens(project or ""))
+    return terms <= ACK_WORDS
+
+
+# Long pasted text (a hand-off, a report, a brief) names every common word of the vault, so some passage always shares MIN_SHARED
+# terms with it and a whole prompt's worth of unrelated notes is injected. A prompt above LONG_CHARS characters or LONG_TERMS strict
+# terms is reduced before matching: terms that more than LONG_SHARE of the sources contain are dropped (they say nothing), only the
+# LONG_KEEP terms with the highest idf are kept (terms no note contains cannot match and are dropped too), and a passage must share
+# LONG_MIN_SHARED of them. Typed prompts stay far below both limits and are unchanged.
+LONG_CHARS = 1500
+LONG_TERMS = 120
+LONG_SHARE = 0.25
+LONG_KEEP = 12
+LONG_MIN_SHARED = 4
+
+
+def _long_prompt_terms(index, terms, compounds):
+    """(terms, compounds) of a long prompt reduced to its rarest terms that still occur in the vault."""
+    total = max(1, index.sources)
+    max_sources = max(1, int(LONG_SHARE * total))
+    frequency = {}
+    for term in terms:
+        count = index.source_df.get(term, 0)
+        # The joined spelling may be indexed even when the hyphenated spelling is absent.
+        if not count and term in compounds and _IDENTIFIER.fullmatch(term):
+            count = index.source_df.get(compounds[term], 0)
+        if 0 < count <= max_sources:
+            frequency[term] = count
+    usable = sorted(frequency, key=lambda term: (frequency[term], -len(term), term))
+    kept = set(usable[:LONG_KEEP])
+    # A rare exact spelling can have a joined spelling that is too common for a long paste.
+    return kept, {
+        term: joined for term, joined in compounds.items()
+        if term in kept and (not _IDENTIFIER.fullmatch(term) or index.source_df.get(joined, 0) <= max_sources)
+    }
+
+
+class IndexPending(RuntimeError):
+    """The index is still being built; the caller falls back to the note-level path."""
+
+    def __init__(self, message, cached=0):
+        super().__init__(message)
+        self.cached = cached  # records whose passages this build found in the cache
+
+
+# Only the opening "#" run is a pattern; the title and its optional closing "#" sequence are
+# trimmed in _heading. One pattern for both let a heading line with a long run of spaces or
+# tabs backtrack quadratically (about 10 s for 40,000 spaces), inside a hook turn.
+
+
+
+
+def _path_key(value):
+    return unicodedata.normalize("NFC", value.replace("\\", "/")).casefold()
+
+
+def _matches_keep(path_key, prefixes):
+    """Match a normalized source against whole configured path components."""
+    for value in prefixes:
+        prefix = _path_key(value).rstrip("/")
+        if prefix and (path_key == prefix or path_key.startswith(prefix + "/")):
+            return True
+    return False
+
+
+def settings(state_dir):
+    """Optional runtime config; an invalid file means defaults, never a broken hook.
+
+    strict_exclude adds prefixes to DEFAULT_EXCLUDE. strict_keep exempts matching strict
+    sources from the path exclusion and Jev score gates. Other eligibility rules still apply.
+    """
+    result = {"floor": FLOOR, "exclude": DEFAULT_EXCLUDE}
+    path = Path(state_dir) / CONFIG_NAME
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+            return result
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return result
+    if not isinstance(value, dict):
+        return result
+    floor = value.get("strict_floor")
+    if type(floor) in (int, float) and 0.0 <= floor <= 2.0:
+        result["floor"] = float(floor)
+    exclude = value.get("strict_exclude")
+    if (isinstance(exclude, list) and len(exclude) <= MAX_EXCLUDES and
+            all(isinstance(item, str) and 0 < len(item.strip()) and len(item) <= 256 for item in exclude)):
+        extra = tuple(item.replace("\\", "/") for item in exclude)
+        result["exclude"] = DEFAULT_EXCLUDE + tuple(item for item in extra if item not in DEFAULT_EXCLUDE)
+    keep = value.get("strict_keep")
+    if (isinstance(keep, list) and 0 < len(keep) <= MAX_EXCLUDES and
+            all(isinstance(item, str) and 0 < len(item.strip()) and len(item) <= 256 for item in keep)):
+        result["strict_keep"] = tuple(item.replace("\\", "/") for item in keep)
+    return result
+
+
+def unscoped_settings(state_dir):
+    """Opt-in rules of unscoped explicit `context` lookups (MemoryStore._unscoped_rules).
+
+    unscoped_min_shared is 1 or 2 and unscoped_dominant_weight is 0 < w <= 1; the defaults
+    1 and 1.0 leave that path unchanged, and so does an invalid file or value. Same file as
+    settings(); versions that do not know these keys ignore them.
+    """
+    result = {"min_shared": 1, "dominant_weight": 1.0}
+    path = Path(state_dir) / CONFIG_NAME
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+            return result
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return result
+    if not isinstance(value, dict):
+        return result
+    shared = value.get("unscoped_min_shared")
+    if type(shared) is int and shared in (1, 2):
+        result["min_shared"] = shared
+    weight = value.get("unscoped_dominant_weight")
+    if type(weight) in (int, float) and 0.0 < weight <= 1.0:
+        result["dominant_weight"] = float(weight)
+    return result
+
+
+
+
+
+
+
+
+def _meta(record):
+    aliases = record.get("aliases", [])
+    aliases = aliases if isinstance(aliases, list) else []
+    alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
+    facts = record.get("facts") or {}
+    name = record["source"] + " " + str(record.get("title", ""))[:META_CHARS]
+    facts_text = _json(facts)[:META_CHARS] if facts else ""
+    tokens = _passage_tokens(name + " " + alias_text + (" " + facts_text if facts else ""))
+    if len(tokens) <= META_TOKENS and sum(map(len, tokens)) + len(tokens) <= META_TOKEN_CHARS:
+        return tokens
+    # Over a cap: the source and title part first, then aliases, then facts. Within a part the
+    # order is alphabetical, not the order of the words in the text.
+    kept, size = set(), 0
+    for part in (name, alias_text, facts_text):
+        for token in sorted(_passage_tokens(part) & tokens):
+            if len(kept) >= META_TOKENS:
+                return kept
+            if token not in kept and size + len(token) + 1 <= META_TOKEN_CHARS:
+                kept.add(token)
+                size += len(token) + 1
+    return kept
+
+
+def _merge(spans, limit):
+    """Adjacent spans joined, in note order, while a joined span stays within `limit` characters.
+
+    Merging is by length, not by count: short blocks are grouped and a long paragraph stays its
+    own passage, so the paragraph that matches is still the one delivered.
+    """
+    merged = []
+    for head, start, end in spans:
+        if merged and max(end, merged[-1][2]) - merged[-1][1] <= limit:
+            merged[-1] = (merged[-1][0], merged[-1][1], max(end, merged[-1][2]))
+        else:
+            merged.append((head, start, end))
+    return merged
+
+
+def _key(record):
+    digest = hashlib.sha256()
+    digest.update(_json({k: record.get(k) for k in ("id", "revision", "source", "source_sha256",
+                                                     "title", "aliases", "facts")}).encode())
+    digest.update(record["text"].encode("utf-8", "surrogatepass"))
+    return digest.hexdigest()
+
+
+def _stored(value):
+    """Bytes of a string as the cache stores it: JSON-escaped, then UTF-8."""
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+
+
+def _passages(record):
+    """[head, start, end, tokens, head-only tokens] per passage.
+
+    The head-only tokens come from the title, heading and tags but not from the passage body,
+    so search can tell a body match from a match every passage of the note shares.
+    """
+    meta = _meta(record)
+    text = record["text"][:PASSAGE_TEXT_CHARS]
+    spans = split_blocks(text)
+    # Too many passages: merge short neighbours with a limit that starts at one block's size and
+    # doubles. Merging is by length, so a long paragraph stays its own passage.
+    limit = BLOCK_TARGET + BLOCK_OVERLAP
+    while len(spans) > MAX_PASSAGES:
+        spans, limit = _merge(spans, limit), 2 * limit
+    # Every passage carries its heading path and the tokens of that heading and of the metadata,
+    # once in its tokens and at most once more in its head-only tokens. Each distinct heading is
+    # tokenised once (at most MAX_PASSAGES of them, each path at most two capped titles) and its
+    # copy is measured, not estimated. When the copies exceed the allowance for the note's size,
+    # short neighbours are merged, starting small, so a note is merged only as far as it must be.
+    heads = {}
+    for head, _start, _end in spans:
+        if head not in heads:
+            heads[head] = _passage_tokens(head) | meta
+    copy = {head: PASSAGE_OVERHEAD + _stored(head) + 2 * _stored(" ".join(tokens))
+            for head, tokens in heads.items()}
+    budget = COPY_BYTES + COPY_FACTOR * len(text.encode("utf-8", "surrogatepass"))
+    limit = 64
+    while len(spans) > 1 and sum(copy[head] for head, _s, _e in spans) > budget:
+        spans, limit = _merge(spans, limit), 2 * limit
+    out = []
+    for head, start, end in spans:
+        body = _passage_tokens(text[start:end])
+        heading = heads[head]
+        out.append([head, start, end, " ".join(sorted(heading | body)),
+                    " ".join(sorted(heading - body))])
+    meta = " ".join(sorted(meta))
+    return out or [["", 0, 0, meta, meta]]  # a title/facts-only record stays findable
+
+
+def _valid(entry, text):
+    return isinstance(entry, list) and bool(entry) and all(
+        isinstance(item, list) and len(item) == 5 and isinstance(item[0], str) and isinstance(item[3], str)
+        and isinstance(item[4], str) and type(item[1]) is int and type(item[2]) is int
+        and 0 <= item[1] <= item[2] <= len(text)
+        for item in entry)
+
+
+# Derived tokens depend on the stemmer, not only on the record: a release that changes
+# _tokens must rebuild the cache instead of mixing old and new stems. The probe needs a
+# word every new rule changes; the #430 verb and vowel-loss rules left the 3.11 probe alone,
+# and the later active verb, devir and hyphenated name rules left the 3.12 probe alone.
+_PROBE = ("Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude"
+          " çalışıyor devri claude-mem ayrıldım bıraktık soruyorduk")
+_PARAMS = [BLOCK_TARGET, BLOCK_OVERLAP, "v2-bodydf", hashlib.sha256(" ".join(sorted(_passage_tokens(_PROBE + " D-68"))).encode()).hexdigest()[:16]]
+
+
+def _read_cache(path):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > CACHE_MAX_BYTES:
+            return None
+        blob = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(blob, dict) or blob.get("version") != CACHE_VERSION or
+            blob.get("params") != _PARAMS or not isinstance(blob.get("records"), dict)):
+        return None
+    return blob
+
+
+def _write_cache(path, blob):
+    temporary = None
+    try:
+        # Measured in bytes, like _read_cache: a cache over the cap would be rejected on every read.
+        # One emoji can widen the entire decoded JSON string to four bytes
+        # per character. Escape large pools, but keep compact UTF-8 if the
+        # escapes would push an otherwise cacheable pool over the byte cap.
+        escape = len(blob["records"]) >= 1024
+        data = json.dumps(blob, ensure_ascii=escape, separators=(",", ":")).encode("utf-8")
+        if escape and len(data) > CACHE_MAX_BYTES:
+            del data
+            data = json.dumps(blob, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(data) > CACHE_MAX_BYTES or path.is_symlink():
+            return
+        with tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=".passages-",
+                                         suffix=".tmp", delete=False) as handle:
+            temporary = handle.name
+            os.chmod(temporary, 0o600)
+            handle.write(data)
+        os.replace(temporary, path)
+        temporary = None
+    except (OSError, ValueError):
+        pass  # a cache that cannot be written (or is locked on Windows) is a slow path
+    finally:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+class Index:
+    def __init__(self, passages, block_df, source_df, sources, head_only=None):
+        # [(record, head, start, end, " token token ... ")]: tokens stay one padded string,
+        # so matching a query is a few substring probes instead of a set per passage.
+        self.passages = passages
+        self.block_df = block_df
+        self.source_df = source_df
+        self.sources = sources
+        # Padded head-only tokens per passage, in the same order (see _passages).
+        self.head_only = head_only if head_only is not None else [" "] * len(passages)
+
+
+def build(state_dir, pool, write=True, deadline=None):
+    """Index for `pool`; raises IndexPending when `deadline` stops a cold build midway."""
+    path = Path(state_dir) / CACHE_NAME
+    blob = _read_cache(path) or {"records": {}}
+    cached = blob["records"]
+    keys, fresh, added, complete = [], {}, {}, True
+    for record in pool:
+        _check_deadline()
+        key = _key(record)
+        keys.append(key)
+        entry = cached.get(key)
+        if not _valid(entry, record["text"]):
+            if added and deadline is not None and time.monotonic() > deadline:
+                complete = False
+                continue
+            entry = added[key] = _passages(record)
+        fresh[key] = entry
+    # A hook must not leave all frequency counting for the very last turn.
+    # Persist a valid index for exactly the built subset. Only extend it when
+    # its ordered keys still match; changed/removed records force a recount.
+    checkpoint = write and bool(added) and _context_deadline is not None and _context_deadline.get() is not None
+    changed = bool(added)
+    if complete or checkpoint:
+        fingerprint = hashlib.sha256("\n".join(fresh).encode()).hexdigest()
+        previous = (hashlib.sha256("\n".join(k for k in fresh if k not in added).encode()).hexdigest()
+                    if added else fingerprint)
+        reuse = (blob.get("pool") == previous and isinstance(blob.get("block_df"), dict)
+                 and isinstance(blob.get("source_df"), dict))
+        block_df, source_df = (blob["block_df"], blob["source_df"]) if reuse else ({}, {})
+        changed = changed or not reuse
+        for entry in (added if reuse else fresh).values():
+            _check_deadline()
+            seen = set()
+            body_counts = {}
+            ho_counts = {}
+            n_passages = len(entry)
+            for _head, _start, _end, tokens, head_only in entry:
+                split = tokens.split()
+                seen.update(split)
+                ho = set(head_only.split()) if head_only else ()
+                for token in split:
+                    if token in ho:
+                        ho_counts[token] = ho_counts.get(token, 0) + 1
+                    else:
+                        body_counts[token] = body_counts.get(token, 0) + 1
+            # Note-level metadata tokens repeated across many passages without body hits (or >=15
+            # head-only copies in a long note) count once per source in block_df; local headings stay intact.
+            for token in seen:
+                source_df[token] = source_df.get(token, 0) + 1
+                bc = body_counts.get(token, 0)
+                hc = ho_counts.get(token, 0)
+                if hc >= 3 and hc * 2 >= n_passages and (bc <= 2 or hc >= 15):
+                    block_df[token] = block_df.get(token, 0) + (bc if bc else 1)
+                else:
+                    block_df[token] = block_df.get(token, 0) + bc + hc
+    if write and changed:
+        # Keep other pools' entries (another audience or project) within a bound.
+        records = dict(cached) if len(cached) <= 2 * len(fresh) + 256 else {}
+        records.update(fresh)
+        state = {"version": CACHE_VERSION, "params": _PARAMS, "records": records}
+        if complete or checkpoint:
+            state.update(pool=fingerprint, block_df=block_df, source_df=source_df)
+        _write_cache(path, state)
+    if not complete:
+        raise IndexPending(f"passage index pending: {len(fresh)}/{len(keys)} records",
+                           cached=len(fresh) - len(added))
+    passages = [(record, head, start, end, " " + tokens + " ")
+                for key, record in zip(keys, pool) for head, start, end, tokens, _head_only in fresh[key]]
+    head_only = [" " + only + " " for key in keys for _h, _s, _e, _t, only in fresh[key]]
+    return Index(passages, block_df, source_df, len(pool), head_only)
+
+
+def warm(store):
+    """Bring passages.json up to date for the per-turn pool, without a hook budget.
+
+    For a vault whose client hooks are replaced: nobody runs the lifecycle hook that builds the
+    cache turn by turn, and the standalone prompt job only reads it. The pool is the one a turn
+    without a project ranks (internal audience, default statuses), so that job reuses the saved
+    frequencies as they are. Each step saves the passages it tokenised, as a stopped hook build
+    does; frequencies are counted once the pool is complete. A step that finds no more of its
+    records saved than the one before (an unwritable or oversized cache) ends the run instead
+    of repeating the same work.
+    """
+    started = time.monotonic()
+    config = settings(store.state_dir)
+    records = store._records()
+    eligible, _stale = store._eligible("internal", None, records=records)
+    candidates = pool(store, eligible, None, config["exclude"], superseded=store._superseded_ids(records),
+                      strict_keep=config.get("strict_keep", ()))
+    saved, status = None, "complete"
+    while True:
+        try:
+            build(store.state_dir, candidates, deadline=time.monotonic() + WARM_STEP_SECONDS)
+            break
+        except IndexPending as pending:
+            if saved is not None and pending.cached <= saved:
+                status = "pending"
+                break
+            saved = pending.cached
+    return {"status": status, "records": len(candidates), "seconds": round(time.monotonic() - started, 2)}
+
+
+def _weight(shared, frequency, total, size):
+    idf_max = math.log((total + 1) / 2) + 1
+    weight = sum(math.log((total + 1) / (frequency.get(token, 0) + 1)) + 1 for token in shared)
+    return weight / idf_max / math.log(10 + size)
+
+
+_LINK_SPAN = re.compile(r"\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)")
+
+
+def _link_density(text):
+    if not text:
+        return 0.0
+    linked = sum(m.end() - m.start() for m in _LINK_SPAN.finditer(text))
+    return linked / max(1, len(text))
+
+
+def _partial_title_bonus(record, terms):
+    """Small post-admission tie-break (<= 0.12) when query shares words with title/H1/folder."""
+    if not terms:
+        return 0.0
+    meta_parts = []
+    raw_title = record.get("title")
+    if isinstance(raw_title, str) and raw_title.strip():
+        meta_parts.append(raw_title[:160])
+    else:
+        txt = record.get("text")
+        if isinstance(txt, str):
+            first_line = txt.lstrip().splitlines()[0] if txt.lstrip() else ""
+            if first_line.startswith("#"):
+                meta_parts.append(first_line.lstrip("# ").strip()[:160])
+    src = str(record.get("source") or "")
+    if src:
+        meta_parts.append(src)
+    if not meta_parts:
+        return 0.0
+    m_tokens = _tokens(" ".join(meta_parts)) - STOPWORDS
+    if not m_tokens:
+        return 0.0
+    overlap = len(terms & m_tokens)
+    return 0.12 * (overlap / len(terms)) if overlap else 0.0
+
+
+def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, ignored=STOPWORDS,
+           rank_adjustments=None, with_runner_up=False, compounds=None, dotted_names=(), due_ids=frozenset(),
+           link_terms=frozenset(), passage_filter=None):
+    """Best admitted passage per source, ranked. Returns [(rank weight, passage), ...].
+
+    ignored: stems a query root may not become (the caller's stopwords and project words).
+    with_runner_up: [(rank weight, passage, second passage or None), ...] instead.
+    compounds: {term: joined stem} from _query_compounds, used like a root.
+    dotted_names: normalized dotted host/file identifiers from the raw query, ranking-only.
+    due_ids: overdue tasks break relevance ties before recency, never change the score.
+    passage_filter: narrow the search without changing corpus frequencies or the floor.
+    """
+    terms = _strict_terms(terms)
+    if not terms:
+        return []
+    needs_long_minimum = min_shared >= LONG_MIN_SHARED
+    # For a one-word query two shared terms are impossible; keep the calibrated weight floor.
+    min_shared = min(min_shared, len(terms))
+    passages_total = max(1, len(index.passages))
+    sources_total = max(1, index.sources)
+    wanted = min(len(terms), COVERAGE_CAP)
+    probes = [(term, " " + term + " ") for term in sorted(terms)]
+    exact = {term for term in terms if _IDENTIFIER.fullmatch(term)}
+    named = exact | {term.replace("-", "") for term in exact}
+    # In a long paste a joined spelling counts toward the minimum like any other rare term.
+    minimum_exempt = exact if needs_long_minimum else named
+    # A term may also match a shorter root; shared then holds the root, so its own idf weighs it.
+    root_of = _query_roots(terms, lambda token: index.source_df.get(token, 0), ignored)
+    roots = [(" " + term + " ", root, " " + root + " ") for term, root in sorted(root_of.items())]
+    # A hyphenated name's joined stem stands in for its part like a root, never beside one.
+    joined = [(" " + term + " ", " " + root_of.get(term, term) + " ", stem, " " + stem + " ")
+              for term, stem in sorted((compounds or {}).items()) if term in terms]
+    dotted_patterns = _compile_dotted_patterns(dotted_names) if dotted_names else ()
+    name_terms = terms - link_terms if link_terms else terms
+    details = _detail_terms(name_terms)
+    # Use the actual matched spelling for idf, but give coverage credit
+    # to its original query term exactly once (#430).
+    owner = {root: term for term, root in root_of.items()}
+    owner.update({stem: term for term, stem in (compounds or {}).items() if term in terms and stem not in terms})
+    best, matches, dotted_meta = {}, {}, {}
+    for passage, head_only in zip(index.passages, index.head_only):
+        _check_deadline()
+        if passage_filter is not None and not passage_filter(passage):
+            continue
+        tokens = passage[4]
+        shared = [term for term, probe in probes if probe in tokens]
+        if roots:
+            for term_probe, root, probe in roots:
+                if term_probe not in tokens and probe in tokens:
+                    shared.append(root)
+        if joined:
+            for term_probe, root_probe, stem, probe in joined:
+                if term_probe not in tokens and root_probe not in tokens and probe in tokens:
+                    shared.append(stem)
+        if len(shared) < min_shared and (not minimum_exempt or minimum_exempt.isdisjoint(shared)):
+            continue
+        size = tokens.count(" ") - 1
+        is_named = bool(named) and not named.isdisjoint(shared)
+        coverage = 1.0 if is_named else min(1.0, len(shared) / wanted)
+        # A weight is never negative, so a floor at or below zero admits without computing it.
+        if floor > 0 and not is_named and _weight(shared, index.block_df, passages_total, size) * coverage < floor:
+            continue
+        rank = _weight(shared, index.source_df, sources_total, size) * coverage
+        # Post-admission ranking signals (zero effect on admission / noise):
+        # 1) Body hits outrank heading/metadata-only hits.
+        if head_only and len(head_only) > 1:
+            body_hits = sum(1 for w in shared if (" " + w + " ") not in head_only)
+            rank *= (0.75 + 0.25 * (body_hits / len(shared)))
+        # 2) Link-heavy index/reference lists demote behind substantive prose passages.
+        record = passage[0]
+        snippet = record["text"][passage[2]:passage[3]]
+        if _link_density(snippet) > 0.35:
+            rank *= 0.65
+        if link_terms:
+            rank *= _link_weight(shared, link_terms)
+        if dotted_patterns:
+            rank += _dotted_match_score(passage, dotted_patterns, dotted_meta)
+        rank += _partial_title_bonus(record, name_terms)
+        if rank_adjustments:
+            rank += rank_adjustments.get(record["id"], 0.0)
+        current = best.get(record["id"])
+        if current is None or rank > current[0]:
+            best[record["id"]] = (rank, passage)
+            if len(details) >= 3 and rank >= 0:
+                covered = {owner.get(word, word) for word in shared} if owner else shared
+                matches[record["id"]] = len(details.intersection(covered))
+    # Name priority is constant across the passages of one source. Apply it
+    # once, after the admission floor and the best passage have been chosen.
+    names = {key: _name_match_score(passage[0], name_terms) for key, (_, passage) in best.items()}
+    names = _specific_names(names, matches, len(details))
+    ranked = [(rank + 10.0 * names.get(key, 0), passage) for key, (rank, passage) in best.items()]
+    ranked.sort(key=lambda item: (item[0], item[1][0]["id"] in due_ids,
+                                  item[1][0].get("updated_at", ""), item[1][0]["id"]), reverse=True)
+    ranked = ranked[:limit]
+    if not with_runner_up:
+        return ranked
+    chosen = {passage[0]["id"]: passage for _rank, passage in ranked}
+    siblings = {}
+    for passage, head_only in zip(index.passages, index.head_only):
+        if passage_filter is not None and not passage_filter(passage):
+            continue
+        if passage[0]["id"] in chosen and passage is not chosen[passage[0]["id"]]:
+            siblings.setdefault(passage[0]["id"], []).append((passage, head_only))
+    return [(rank, passage, _runner_up(siblings.get(passage[0]["id"], ()), probes, index.block_df,
+                                       passages_total, roots, joined))
+            for rank, passage in ranked]
+
+
+def _runner_up(siblings, probes, frequency, total, roots=(), joined=()):
+    """The other passage of a delivered source whose own text matches the query best, or None.
+
+    Every passage of a note carries the note's title, heading and tags, so a question that names
+    the note matches all of them alike: the size factor then admits and ranks the short sections,
+    and a long section holding the answer never passes the floor. Words found only in a passage's
+    title, heading or tags (its head_only tokens) do not count here, so the body decides.
+    """
+    best, best_score = None, (0, 0.0)
+    for passage, head_only in siblings:
+        tokens = passage[4]
+        body = [term for term, probe in probes if probe in tokens and probe not in head_only]
+        # Use the same query-only root expansion as admission, while still requiring
+        # the matched root in the body rather than title/heading metadata.
+        body += [root for term_probe, root, probe in roots
+                 if term_probe not in tokens and probe in tokens and probe not in head_only]
+        body += [stem for term_probe, root_probe, stem, probe in joined
+                 if term_probe not in tokens and root_probe not in tokens and probe in tokens and probe not in head_only]
+        if not body:
+            continue
+        score = (len(body), sum(math.log((total + 1) / (frequency.get(token, 0) + 1)) + 1 for token in body))
+        if score > best_score:
+            best, best_score = passage, score
+    return best
+
+
+def pool(store, eligible, statuses=None, exclude=DEFAULT_EXCLUDE, superseded=None, strict_keep=()):
+    if superseded is None:
+        superseded = store._superseded_ids()
+    prefixes = tuple(_path_key(prefix) for prefix in exclude)
+    allowed_statuses = _allowed_statuses(statuses)
+    result = []
+    for record in eligible:
+        source = str(record.get("source", ""))
+        key = _path_key(source)
+        excluded = source.startswith(store.STRICT_EXCLUDE) or key.startswith(prefixes)
+        if (record["id"] in superseded or not _status_allowed(record, allowed_statuses) or
+                key.startswith("receipts/") or (excluded and not _matches_keep(key, strict_keep))):
+            continue
+        result.append(record)
+    return result
+
+
+# A request can contain several words but only one literal name. This is a
+# closed set of *whole* surfaces for a second attempt after normal abstention.
+# No new global stopwords, stemming or changes to the indexed vocabulary.
+_REQUEST_WORDS = frozenset("""
+    tamam peki ya olur evet lütfen teşekkürler şimdi sonra yine tekrar bir biraz daha
+    de da şu bu için ile ne mi mı mu mü misin mısın neler var aynı şekilde
+    aç açar açabilir bak bakar kontrol et göster gösterir anlat anlatır açıkla açıklar
+    anlatabilir açıklayabilir kısaca özetle özetler bilgi ver verir detay detayı
+    hakkında konusunda ilgili notu notunu dosyası dosyasını güncelle düzelt
+    geç geçelim devam edelim tarafında ilerle dener dene neydi nedir durumdayız
+""".split())
+_CASE_SUFFIX = frozenset('i ı u ü yi yı yu yü a e ya ye da de ta te dan den tan ten ın in un ün nın nin nun nün'.split())
+
+
+def _requested_name(query):
+    if len(query) > 160:
+        return None
+    words = unicodedata.normalize('NFC', query).strip().rstrip('.?!…').split()
+    if not 2 <= len(words) <= 10:
+        return None
+    name = None
+    for word in words:
+        word = word.removesuffix(',')
+        lower = word.replace('İ', 'i').lower()
+        if lower in _REQUEST_WORDS and (word.islower() or word.istitle()):
+            continue
+        base, mark, suffix = word.replace('’', "'").partition("'")
+        if name is not None or not 2 <= len(base) <= 64 or (mark and suffix not in _CASE_SUFFIX):
+            return None
+        # Acronyms, mixed-case names, letter/digit codes and inflected
+        # proper nouns. A bare sentence-initial capital is insufficient.
+        if base.isalnum() and any(c.isalpha() for c in base):
+            if not (any(c.isupper() or c.isdigit() for c in base[1:]) or
+                    (mark and base.istitle())):
+                return None
+        elif not re.fullmatch(r'\.[\w-]+|[\w.-]+\.(?:md|txt|py|js|ts|json|toml|yaml|yml|ini)', base):
+            return None
+        name = base
+    return name
+
+
+def _named_request(index, candidates, query, terms, ignored, floor, adjustments):
+    name = _requested_name(query)
+    if not name:
+        return []
+    reduced, compounds = _query_terms(name, ignored)
+    if not reduced < terms or reduced <= ACK_WORDS:
+        return []
+    # Match an entire literal, including in decomposed Markdown. Use
+    # separators, not \b: a dot, a path separator or a combining mark
+    # must not turn one part of a different identifier into this name.
+    def spelling(char):
+        nfd = unicodedata.normalize('NFD', char)
+        if nfd == char:
+            return re.escape(char)
+        return '(?:' + re.escape(char) + '|' + re.escape(nfd) + ')'
+
+    # A single word may mix precomposed and decomposed characters. Match
+    # on the original text so all offsets still address the actual source.
+    literal = ''.join(map(spelling, name))
+    suffix = '|'.join(sorted(_CASE_SUFFIX))
+    left = r"""(?<![^\s(“"'‘\[`])"""
+    right = r"""[.,:;!?…]{0,4}(?:$|[\s)\]”"`])"""
+    pattern = re.compile(left + literal + r"(?=(?:['’](?:" + suffix + r")?)?" + right + ")")
+    owner = None
+    for record in candidates:
+        title = record.get('title')
+        if not isinstance(title, str):
+            continue
+        if len(title) > META_CHARS:
+            return []  # Cannot establish uniqueness within the metadata budget.
+        title = unicodedata.normalize('NFC', title)
+        if name in title and pattern.search(title):
+            if owner is not None:
+                return []
+            owner = record['id']
+    if owner is None or owner in adjustments:
+        return []
+    # Use the same single-subject gate as a bare lookup, with its usual
+    # frequency floor. No second vault or file read. The literal must be
+    # in that very passage, not only the title or a sibling section.
+    def occurrence(passage):
+        record, _head, start, end, _tokens = passage
+        if record['id'] != owner:
+            return None
+        stop = min(end, start + 4096)
+        found = pattern.search(record['text'], start, stop + 12)  # include suffix and punctuation lookahead
+        return found if found and found.end() <= stop else None
+
+    for rank, match in search(index, reduced, 1, floor, ignored=ignored, compounds=compounds,
+                              passage_filter=occurrence):
+        record, head, start, end, tokens = match
+        found = occurrence(match)
+        text = record['text']
+        # A later envelope re-pack may cut to the minimum excerpt. Keep
+        # the name inside that prefix, preserving real source offsets.
+        if found.end() - start + (len(head) + 2 if head else 0) > MIN_CONTEXT_TEXT:
+            if found.end() - start > MIN_CONTEXT_TEXT:
+                space = text.find(' ', found.end() - MIN_CONTEXT_TEXT, found.start())
+                if space == -1:
+                    return []
+                start = space + 1
+            match = (record, '', start, end, tokens)
+        return [(rank, match, None)]
+    return []
+
+
+def context_for(store, harness, query, project=None, audience="internal", statuses=None, limit=5,
+                budget_chars=8000, strict=True, today=None, fallback_pending=False, *, write=True):
+    """Strict per-turn context from passages. Same result shape as MemoryStore.retrieve."""
+    if harness not in HARNESSES:
+        raise ValueError("unsupported harness")
+    if strict is not True:
+        raise ValueError("passage retrieval is the strict path only")
+    if audience not in ("public", "internal", "private"):
+        raise ValueError("invalid audience")
+    if not isinstance(query, str) or type(limit) is not int or limit < 0 or type(budget_chars) is not int or budget_chars < 0:
+        raise ValueError("invalid query or budget")
+    if isinstance(statuses, str):
+        statuses = [statuses]
+    config = settings(store.state_dir)
+    records = store._records()
+    eligible, stale_count = store._eligible(audience, project, records=records)
+    superseded = store._superseded_ids(records)
+    candidates = pool(store, eligible, statuses, config["exclude"], superseded=superseded,
+                      strict_keep=config.get("strict_keep", ()))
+    store._passage_index = None  # an earlier pass's index must not outlive a failed build
+    # passages.json is derived data, written atomically and ignored when stale or unwritable. A read-only
+    # store (the hook while a sync is pending or deferred) protects the database, not this cache: without
+    # its progress every such turn would rebuild the index from nothing and fall back to whole notes.
+    try:
+        index = build(store.state_dir, candidates, write=write,
+                      deadline=time.monotonic() + BUILD_SECONDS)
+    except IndexPending:
+        if not fallback_pending:
+            raise
+        index = None
+    # Leave the handler first: its traceback holds the entire decoded cache during note ranking.
+    if index is None:
+        # Reuse this call's verified snapshot only. Note ranking still applies
+        # its own strict exclusions and status filters to the full eligible set.
+        return store._retrieve(query, project, audience, statuses, limit, budget_chars,
+                               strict=True, today=today, _verified=(eligible, stale_count, superseded))
+    if candidates and not index.passages:
+        raise RuntimeError("passage index is empty")  # a failure, not an answer: caller falls back
+    from vesper.core_text import is_due_task, _is_closed_task
+    due_ids = {r["id"] for r in candidates if is_due_task(r, today)}
+    adjustments = {r["id"]: -store.CLOSED_TASK_PENALTY for r in candidates
+                   if statuses is None and _is_closed_task(r)}
+    # The advisor's loose pool (loose_ranking) reuses this index within the same process.
+    store._passage_index = ((audience, project, statuses), index, adjustments, due_ids)
+    ignored = STOPWORDS | _tokens(project or "")
+    terms, compounds = _query_terms(query, ignored)
+    if not terms or terms <= ACK_WORDS:
+        return pack_context([], limit, budget_chars, stale_count)
+    min_shared = MIN_SHARED
+    if len(query) > LONG_CHARS or len(terms) > LONG_TERMS:
+        terms, compounds = _long_prompt_terms(index, terms, compounds)
+        min_shared = LONG_MIN_SHARED
+        if not terms:
+            return pack_context([], limit, budget_chars, stale_count)
+    from vesper.evidence import reference, strict_extensions
+    records, wider, evidence, extensions = [], {}, {}, {}
+    topic, link_terms = _link_topic(query, terms)
+    ranked = search(index, terms, limit, config["floor"], min_shared=min_shared, ignored=ignored,
+                    rank_adjustments=adjustments, with_runner_up=True,
+                    compounds=compounds, dotted_names=_query_dotted_names(topic),
+                    due_ids=due_ids, link_terms=link_terms)
+    if not ranked and limit and len(terms) > 1:
+        ranked = _named_request(index, candidates, query, terms, ignored, config['floor'], adjustments)
+    for _rank, first, second in ranked:
+        record = first[0]
+        # Only text and text_truncated change, so advisor signatures still match the index.
+        records.append(dict(record, text=_excerpt(record, [first]), text_truncated=_partial(record, [first])))
+        evidence[record['id']] = reference(record, [(first[1], first[2], first[3])], 'strict')
+        if second is not None:
+            # A second passage may answer what the first one only names; it only takes room the
+            # first passages of every source left over (pack_widened), at each later pack too.
+            wider[record["id"]] = dict(record, text=_excerpt(record, [first, second]),
+                                       text_truncated=_partial(record, [first, second]))
+            evidence[record['id']]['variants'] += reference(record, [(p[1], p[2], p[3]) for p in (first, second)], 'strict')['variants']
+        selected = [first] + ([second] if second is not None else [])
+        choices, variants = strict_extensions(record, [(p[1], p[2], p[3]) for p in selected], budget_chars)
+        if choices:
+            extensions[record['id']] = choices
+            # The last variant remains the original advisor card selection.
+            evidence[record['id']]['variants'][0:0] = variants
+    packed = pack_widened(records, wider, limit, budget_chars, stale_count, extensions=extensions)
+    packed.evidence = {r['id']: evidence[r['id']] for r in packed['records']}
+    return packed
+
+
+def loose_ranking(store, query, project=None, limit=32):
+    """Record ids ranked by their best passage for a loose pool: one shared word, no floor (#533).
+
+    Whole-note BM25 ranks a long note low when the answer sits in one of its sections, so the
+    advisor's few loose slots went to short notes that merely repeat a common query word. This
+    is the strict scorer without its admission gates. It ranks; it never admits: the caller
+    applies its own gates to every id. Only the index that this store's strict pass built in
+    this process for the same scope is used, so nothing is built or read here; without one the
+    result is empty and the caller keeps its own order.
+    """
+    memo = getattr(store, "_passage_index", None)
+    if not memo or memo[0] != ("internal", project, None):
+        return []
+    _scope, index, adjustments, due_ids = memo
+    ignored = STOPWORDS | _tokens(project or "")
+    # The strict pass's query terms (#430): a hyphenated name's joined stem only stands in for
+    # a missing part, so one hyphenated word never weighs as two terms in this order either.
+    terms, compounds = _query_terms(query, ignored)
+    topic, link_terms = _link_topic(query, terms)
+    return [passage[0]["id"] for _rank, passage in
+            search(index, terms, limit, floor=0.0, min_shared=1, ignored=ignored, rank_adjustments=adjustments,
+                   compounds=compounds, dotted_names=_query_dotted_names(topic),
+                   due_ids=due_ids, link_terms=link_terms)]
+
+
+def _excerpt(record, passages):
+    """The passages of one record in note order, each under its heading, a gap marked between."""
+    from vesper.evidence import render_spans
+    return render_spans(record, [(p[1], p[2], p[3]) for p in passages])[0]
+
+

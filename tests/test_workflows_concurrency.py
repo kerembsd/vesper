@@ -14,14 +14,14 @@ import threading
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-KUR = REPO_ROOT / "kur.py"
+INSTALL = REPO_ROOT / "install.py"
 
 
 def _clean_env(home: Path, *, session_id: str | None = None) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_"))
+        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_", "VESPER_"))
     }
     env["HOME"] = str(home)
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
@@ -56,19 +56,19 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         self.vault.mkdir()
         self.env = _clean_env(self.home, session_id="qa-session-0001")
         self.assertEqual(
-            _run([sys.executable, "-B", str(KUR), "--vault", str(self.vault), "--state", str(self.state)], cwd=REPO_ROOT, env=self.env).returncode,
+            _run([sys.executable, "-B", str(INSTALL), "--vault", str(self.vault), "--state", str(self.state)], cwd=REPO_ROOT, env=self.env).returncode,
             0,
         )
         self.assertEqual(
-            _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env).returncode,
+            _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env).returncode,
             0,
         )
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _beyin(self, *args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        return _run([sys.executable, "-B", str(self.vault / "beyin.py"), *args], cwd=self.vault, env=env or self.env, stdin=stdin)
+    def _vesper(self, *args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return _run([sys.executable, "-B", str(self.vault / "vesper.py"), *args], cwd=self.vault, env=env or self.env, stdin=stdin)
 
     def test_note_task_crud_and_empty_task_update_noop(self) -> None:
         # note-create with idempotency
@@ -78,17 +78,17 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
             "metadata": {"id": "note-alpha-1", "title": "Alpha", "visibility": "internal"},
             "idempotency_key": "k-alpha-1",
         }
-        c1 = self._beyin("--json", "note-create", "--file", "-", stdin=json.dumps(payload))
+        c1 = self._vesper("--json", "note-create", "--file", "-", stdin=json.dumps(payload))
         self.assertEqual(c1.returncode, 0, c1.stderr)
-        c2 = self._beyin("--json", "note-create", "--file", "-", stdin=json.dumps(payload))
+        c2 = self._vesper("--json", "note-create", "--file", "-", stdin=json.dumps(payload))
         self.assertEqual(c2.returncode, 0, c2.stderr)
         self.assertTrue(json.loads(c2.stdout).get("idempotent"))
 
         # note-read + note-edit + conflict
-        r = self._beyin("note-read", "knowledge/alpha.md")
+        r = self._vesper("note-read", "knowledge/alpha.md")
         self.assertEqual(r.returncode, 0, r.stderr)
         sha = json.loads(r.stdout)["sha256"]
-        edit = self._beyin(
+        edit = self._vesper(
             "note-edit", "--file", "-",
             stdin=json.dumps({
                 "source": "knowledge/alpha.md",
@@ -97,7 +97,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
             }),
         )
         self.assertEqual(edit.returncode, 0, edit.stderr)
-        stale = self._beyin(
+        stale = self._vesper(
             "note-edit", "--file", "-",
             stdin=json.dumps({
                 "source": "knowledge/alpha.md",
@@ -108,7 +108,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         self.assertEqual(stale.returncode, 2)
 
         # task-create & task-update (empty changes must NOT bump revision)
-        t = self._beyin(
+        t = self._vesper(
             "--json", "task-create", "--file", "-",
             stdin=json.dumps({
                 "source": "tasks/t1.md",
@@ -118,7 +118,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         )
         self.assertEqual(t.returncode, 0, t.stderr)
         rev1 = json.loads(t.stdout)["revision"]
-        noop = self._beyin(
+        noop = self._vesper(
             "--json", "task-update", "--file", "-",
             stdin=json.dumps({"id": "task-1", "expected_revision": rev1, "changes": {}}),
         )
@@ -127,7 +127,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         self.assertEqual(noop_data["revision"], rev1)
         self.assertTrue(noop_data.get("unchanged"))
 
-        upd = self._beyin(
+        upd = self._vesper(
             "--json", "task-update", "--file", "-",
             stdin=json.dumps({"id": "task-1", "expected_revision": rev1, "changes": {"status": "waiting"}}),
         )
@@ -136,7 +136,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
 
     def test_receipt_undo_journey_and_ingest_batch_atomicity(self) -> None:
         # create note outside session, then edit inside session to test receipt + evidence + session-undo restore
-        nc = self._beyin(
+        nc = self._vesper(
             "--json", "note-create", "--file", "-",
             stdin=json.dumps({
                 "source": "notes/u.md",
@@ -146,8 +146,8 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
             env=_clean_env(self.home),
         )
         self.assertEqual(nc.returncode, 0, nc.stderr)
-        sha = json.loads(self._beyin("note-read", "notes/u.md").stdout)["sha256"]
-        self._beyin(
+        sha = json.loads(self._vesper("note-read", "notes/u.md").stdout)["sha256"]
+        self._vesper(
             "note-edit", "--file", "-",
             stdin=json.dumps({
                 "source": "notes/u.md",
@@ -155,7 +155,7 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
                 "edits": [{"old": "Original.", "new": "Changed."}],
             }),
         )
-        rec = self._beyin(
+        rec = self._vesper(
             "--json", "receipt",
             "--harness", "claude",
             "--event-id", "evt-qa-1",
@@ -166,12 +166,12 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         self.assertEqual(json.loads(rec.stdout)["evidence"]["status"], "verified")
 
         # journey must work cleanly (no ImportError: source_filter)
-        j = self._beyin("--json", "journey")
+        j = self._vesper("--json", "journey")
         self.assertEqual(j.returncode, 0, j.stderr)
         self.assertIn("months", json.loads(j.stdout))
 
         # ingest batch with invalid second record must NOT commit first record
-        bad_batch = self._beyin(
+        bad_batch = self._vesper(
             "--json", "ingest", "--file", "-",
             stdin=json.dumps([
                 {"id": "good-rec-1", "kind": "fact", "title": "Good", "text": "ok", "source": "notes/u.md", "visibility": "internal"},
@@ -179,28 +179,28 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
             ]),
         )
         self.assertEqual(bad_batch.returncode, 1)
-        hist = self._beyin("--json", "history", "good-rec-1")
+        hist = self._vesper("--json", "history", "good-rec-1")
         self.assertEqual(hist.returncode, 0, hist.stderr)
         self.assertEqual(json.loads(hist.stdout), [])
 
         # Empty / missing-field receipt returns clean ValueError (not raw KeyError)
-        bad_rc = self._beyin("--json", "receipt", "--file", "-", stdin="{}")
+        bad_rc = self._vesper("--json", "receipt", "--file", "-", stdin="{}")
         self.assertEqual(bad_rc.returncode, 1)
         self.assertEqual(json.loads(bad_rc.stderr)["error"], "ValueError")
         self.assertIn("event_id", json.loads(bad_rc.stderr)["message"])
 
         # session-undo plan + apply restores Original.
-        plan = self._beyin("session-undo", "--session", "qa-session-0001", "--client", "claude")
+        plan = self._vesper("session-undo", "--session", "qa-session-0001", "--client", "claude")
         self.assertEqual(plan.returncode, 0, plan.stderr)
         plan_id = json.loads(plan.stdout)["plan_id"]
-        applied = self._beyin("session-undo", "--session", "qa-session-0001", "--client", "claude", "--apply", plan_id)
+        applied = self._vesper("session-undo", "--session", "qa-session-0001", "--client", "claude", "--apply", plan_id)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         self.assertIn("Original.", (self.vault / "notes" / "u.md").read_text(encoding="utf-8"))
 
     def test_concurrency_and_sqlite_integrity(self) -> None:
         # Prepare notes for concurrent edits
         for name in ("a", "b", "race"):
-            nc = self._beyin(
+            nc = self._vesper(
                 "--json", "note-create", "--file", "-",
                 stdin=json.dumps({
                     "source": f"notes/{name}.md",
@@ -209,8 +209,8 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
                 }),
             )
             self.assertEqual(nc.returncode, 0, nc.stderr)
-        shas = {n: json.loads(self._beyin("note-read", f"notes/{n}.md").stdout)["sha256"] for n in ("a", "b", "race")}
-        hook = self.vault / ".claude" / "scripts" / "beyin_v3_hook.py"
+        shas = {n: json.loads(self._vesper("note-read", f"notes/{n}.md").stdout)["sha256"] for n in ("a", "b", "race")}
+        hook = self.vault / ".claude" / "scripts" / "vesper_hook.py"
         barrier = threading.Barrier(8)
 
         def run_task(fn):
@@ -218,13 +218,13 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
             return fn()
 
         jobs = [
-            lambda: self._beyin("--json", "sync"),
-            lambda: self._beyin("--json", "context", "--harness", "claude", "BASE"),
-            lambda: self._beyin("--json", "search", "BASE"),
-            lambda: self._beyin("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/a.md", "expected_sha256": shas["a"], "edits": [{"old": "BASE", "new": "DONE-A"}]})),
-            lambda: self._beyin("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/b.md", "expected_sha256": shas["b"], "edits": [{"old": "BASE", "new": "DONE-B"}]})),
-            lambda: self._beyin("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/race.md", "expected_sha256": shas["race"], "edits": [{"old": "BASE", "new": "RACE-1"}]})),
-            lambda: self._beyin("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/race.md", "expected_sha256": shas["race"], "edits": [{"old": "BASE", "new": "RACE-2"}]})),
+            lambda: self._vesper("--json", "sync"),
+            lambda: self._vesper("--json", "context", "--harness", "claude", "BASE"),
+            lambda: self._vesper("--json", "search", "BASE"),
+            lambda: self._vesper("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/a.md", "expected_sha256": shas["a"], "edits": [{"old": "BASE", "new": "DONE-A"}]})),
+            lambda: self._vesper("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/b.md", "expected_sha256": shas["b"], "edits": [{"old": "BASE", "new": "DONE-B"}]})),
+            lambda: self._vesper("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/race.md", "expected_sha256": shas["race"], "edits": [{"old": "BASE", "new": "RACE-1"}]})),
+            lambda: self._vesper("note-edit", "--file", "-", stdin=json.dumps({"source": "notes/race.md", "expected_sha256": shas["race"], "edits": [{"old": "BASE", "new": "RACE-2"}]})),
             lambda: _run([sys.executable, "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", "claude"], cwd=self.vault, env=self.env, stdin=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "conc-1", "prompt": "BASE"})),
         ]
 

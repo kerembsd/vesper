@@ -1,4 +1,4 @@
-"""Lifecycle, hooks, bridge/Kapı, and reconcile tests for Vesper."""
+"""Lifecycle, hooks, bridge/gate, and reconcile tests for Vesper."""
 from __future__ import annotations
 
 import json
@@ -11,14 +11,27 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-KUR = REPO_ROOT / "kur.py"
+INSTALL = REPO_ROOT / "install.py"
+
+
+def _has_emoji(text: str) -> bool:
+    for ch in text:
+        cp = ord(ch)
+        if (
+            0x1F300 <= cp <= 0x1FAFF
+            or 0x2600 <= cp <= 0x27BF
+            or 0xFE00 <= cp <= 0xFE0F
+            or cp == 0x200D
+        ):
+            return True
+    return False
 
 
 def _clean_env(home: Path) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_"))
+        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_", "VESPER_"))
     }
     env["HOME"] = str(home)
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
@@ -60,12 +73,41 @@ class LifecycleHooksTest(unittest.TestCase):
     def _install(self, vault: Path | None = None, state: Path | None = None, *extra: str) -> subprocess.CompletedProcess[str]:
         v = vault or self.vault
         s = state or self.state
-        return _run([sys.executable, "-B", str(KUR), "--vault", str(v), "--state", str(s), *extra], cwd=REPO_ROOT, env=self.env)
+        return _run([sys.executable, "-B", str(INSTALL), "--vault", str(v), "--state", str(s), *extra], cwd=REPO_ROOT, env=self.env)
 
     def _vault_pyc_files(self, vault: Path) -> list[Path]:
         return [p for p in vault.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"]
 
-    def test_kur_plan_install_reinstall_uninstall_and_zero_pyc(self) -> None:
+    def test_minimal_fresh_vault_layout(self) -> None:
+        inst = self._install()
+        self.assertEqual(inst.returncode, 0, inst.stderr)
+        self.assertEqual(json.loads(inst.stdout)["status"], "installed")
+
+        visible_root = {p.name for p in self.vault.iterdir() if not p.name.startswith(".")}
+        self.assertEqual(visible_root, {"AGENTS.md", "CLAUDE.md", "vesper.py", "memory"})
+
+        memory_dir = self.vault / "memory"
+        self.assertTrue(memory_dir.is_dir())
+        memory_entries = {p.name for p in memory_dir.iterdir()}
+        self.assertEqual(memory_entries, {"Core.md", "Journal.md", "Rules.md", "Session.md", "Threads.md"})
+
+        # No Templates, Kisi.md, or Kurallar-Detay.md by default
+        all_paths = list(self.vault.rglob("*"))
+        names = {p.name for p in all_paths}
+        self.assertNotIn("Templates", names)
+        self.assertNotIn("templates", names)
+        self.assertNotIn("Kisi.md", names)
+        self.assertNotIn("Kurallar-Detay.md", names)
+        self.assertNotIn("Rules-Detail.md", names)
+
+        # Zero emojis in any installed vault filename
+        emoji_paths = [str(p.relative_to(self.vault)) for p in all_paths if _has_emoji(p.name)]
+        self.assertEqual(emoji_paths, [], f"emoji filenames found: {emoji_paths}")
+
+        # Zero .pyc / __pycache__ inside the vault
+        self.assertEqual(self._vault_pyc_files(self.vault), [])
+
+    def test_install_plan_reinstall_uninstall_and_zero_pyc(self) -> None:
         # --plan writes nothing
         plan = self._install(self.vault, self.state, "--plan")
         self.assertEqual(plan.returncode, 0, plan.stderr)
@@ -105,7 +147,7 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertEqual(json.loads(reinst.stdout)["status"], "installed")
 
         # sync populates <state>/pycache, never vault
-        sync = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        sync = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env)
         self.assertEqual(sync.returncode, 0, sync.stderr)
         self.assertEqual(self._vault_pyc_files(self.vault), [])
         self.assertTrue((self.state / "pycache").is_dir())
@@ -127,10 +169,10 @@ class LifecycleHooksTest(unittest.TestCase):
             "---\ntitle: Atlas Architecture\nvisibility: internal\n---\n# Atlas\n\nAtlas cache uses sqlite.\n",
             encoding="utf-8",
         )
-        sync = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        sync = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env)
         self.assertEqual(sync.returncode, 0, sync.stderr)
 
-        hook = self.vault / ".claude" / "scripts" / "beyin_v3_hook.py"
+        hook = self.vault / ".claude" / "scripts" / "vesper_hook.py"
         cases = [
             ("claude", None, {"hook_event_name": "SessionStart", "session_id": "c1", "source": "startup"}),
             ("claude", None, {"hook_event_name": "UserPromptSubmit", "session_id": "c1", "prompt": "atlas cache"}),
@@ -163,15 +205,15 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertFalse((self.state / "hook-error.json").exists())
         self.assertEqual(self._vault_pyc_files(self.vault), [])
 
-    def test_kapi_bridge_uses_shim_path_and_serves_linked_repo(self) -> None:
+    def test_gate_bridge_english_and_turkish_aliases(self) -> None:
         self.assertEqual(self._install().returncode, 0)
         ext_repo = self.tmp / "ext-repo"
         ext_repo.mkdir()
         _run(["git", "init", "-q"], cwd=ext_repo, env=self.env)
 
-        # kapi kur writes beyin_v3_bridge.py (not beyin/bridge.py)
-        kur = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "kur", "--json"], cwd=self.vault, env=self.env)
-        self.assertEqual(kur.returncode, 0, kur.stderr)
+        # English `gate setup` writes vesper_bridge.py (never beyin/bridge.py or vesper/bridge.py)
+        setup = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "gate", "setup", "--json"], cwd=self.vault, env=self.env)
+        self.assertEqual(setup.returncode, 0, setup.stderr)
         for cfg_path in (
             self.home / ".claude" / "settings.json",
             self.home / ".codex" / "hooks.json",
@@ -179,15 +221,16 @@ class LifecycleHooksTest(unittest.TestCase):
         ):
             self.assertTrue(cfg_path.is_file(), f"missing {cfg_path}")
             text = cfg_path.read_text(encoding="utf-8")
-            self.assertIn("beyin_v3_bridge.py", text)
+            self.assertIn("vesper_bridge.py", text)
             self.assertNotIn("beyin/bridge.py", text)
+            self.assertNotIn("vesper/bridge.py", text)
 
-        # durum recognizes all 3 installed clients
-        durum = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "durum", "--json"], cwd=self.vault, env=self.env)
-        self.assertEqual(durum.returncode, 0, durum.stderr)
-        ddata = json.loads(durum.stdout)
-        mine = sorted(name for name, st in ddata.get("clients", {}).items() if st == "mine")
-        self.assertEqual(mine, ["antigravity", "claude", "codex"])
+        # Both English `status` and Turkish `durum` recognize all 3 installed clients
+        for status_cmd in ("status", "durum"):
+            st = _run([sys.executable, "-B", str(self.vault / "vesper.py"), status_cmd, "--json"], cwd=self.vault, env=self.env)
+            self.assertEqual(st.returncode, 0, st.stderr)
+            mine = sorted(name for name, state in json.loads(st.stdout).get("clients", {}).items() if state == "mine")
+            self.assertEqual(mine, ["antigravity", "claude", "codex"])
 
         # Invoke installed Claude global hook command from inside ext_repo
         settings = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -204,22 +247,23 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertEqual(hook_res.returncode, 0, hook_res.stderr)
         json.loads(hook_res.stdout)
 
-        # Enable project-context before linking so kapi.link saves summary=True
-        pc = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "preferences", "--project-context", "on"], cwd=self.vault, env=self.env)
+        # Enable project-context before linking so gate.link saves summary=True
+        pc = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "preferences", "--project-context", "on"], cwd=self.vault, env=self.env)
         self.assertEqual(pc.returncode, 0, pc.stderr)
 
-        # Link external repo through kapi.link with explicit test confirmation, confirm bridge serves it
+        # Link external repo through gate.link with explicit test confirmation, confirm bridge serves it
         sys.path.insert(0, str(REPO_ROOT))
-        from beyin import kapi
-        linked = kapi.link(self.vault, self.state, ext_repo, "ExtApp", confirm=lambda *a, **kw: "yes")
+        from vesper import gate
+        linked = gate.link(self.vault, self.state, ext_repo, "ExtApp", confirm=lambda *a, **kw: "yes")
         self.assertEqual(linked["status"], "linked")
 
-        # Verify `kapi baglam` invokes bridge.project_block without NameError
-        baglam = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "baglam", "--json", str(ext_repo)], cwd=self.vault, env=self.env)
-        self.assertEqual(baglam.returncode, 0, baglam.stderr)
-        self.assertIn(json.loads(baglam.stdout)["status"], ("ready", "empty"))
+        # Verify both English `gate context` and Turkish `kapi baglam` invoke bridge.project_block cleanly
+        for ctx_cmd in (("gate", "context"), ("kapi", "baglam")):
+            ctx = _run([sys.executable, "-B", str(self.vault / "vesper.py"), *ctx_cmd, "--json", str(ext_repo)], cwd=self.vault, env=self.env)
+            self.assertEqual(ctx.returncode, 0, ctx.stderr)
+            self.assertIn(json.loads(ctx.stdout)["status"], ("ready", "empty"))
 
-        bridge_shim = self.vault / ".claude" / "scripts" / "beyin_v3_bridge.py"
+        bridge_shim = self.vault / ".claude" / "scripts" / "vesper_bridge.py"
         br_res = _run(
             [
                 sys.executable, "-B", str(bridge_shim),
@@ -233,10 +277,10 @@ class LifecycleHooksTest(unittest.TestCase):
         )
         self.assertEqual(br_res.returncode, 0, br_res.stderr)
         br_out = json.loads(br_res.stdout)
-        self.assertTrue(br_out, "expected bridge to recognize Kapı link and respond")
+        self.assertTrue(br_out, "expected bridge to recognize gate link and respond")
 
-        # kapi kaldir removes Vesper hook entries from all 3 global configs
-        rem = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "kaldir", "--json"], cwd=self.vault, env=self.env)
+        # `gate remove` removes Vesper hook entries from all 3 global configs
+        rem = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "gate", "remove", "--json"], cwd=self.vault, env=self.env)
         self.assertEqual(rem.returncode, 0, rem.stderr)
         self.assertEqual(sorted(json.loads(rem.stdout).get("hooks", [])), ["antigravity", "claude", "codex"])
         for cfg_path in (
@@ -245,19 +289,20 @@ class LifecycleHooksTest(unittest.TestCase):
             self.home / ".gemini" / "config" / "hooks.json",
         ):
             if cfg_path.exists():
-                self.assertNotIn("beyin_v3_bridge.py", cfg_path.read_text(encoding="utf-8"), str(cfg_path))
+                self.assertNotIn("vesper_bridge.py", cfg_path.read_text(encoding="utf-8"), str(cfg_path))
 
-    def test_kapi_json_error_goes_to_stderr(self) -> None:
+    def test_gate_json_error_goes_to_stderr(self) -> None:
         self.assertEqual(self._install().returncode, 0)
-        res = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "--json", "bagla"], cwd=self.vault, env=self.env)
-        self.assertEqual(res.returncode, 1)
-        self.assertEqual(res.stdout.strip(), "")
-        err = json.loads(res.stderr)
-        self.assertEqual(err["error"], "refused")
+        for cmd in ("link", "bagla"):
+            res = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "--json", cmd], cwd=self.vault, env=self.env)
+            self.assertEqual(res.returncode, 1)
+            self.assertEqual(res.stdout.strip(), "")
+            err = json.loads(res.stderr)
+            self.assertEqual(err["error"], "refused")
 
     def test_moved_vault_reconcile_and_rebind(self) -> None:
         self.assertEqual(self._install().returncode, 0)
-        _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env)
         moved = self.tmp / "vault-moved"
         shutil.move(str(self.vault), str(moved))
 
@@ -265,7 +310,7 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertEqual(rebind.returncode, 0, rebind.stderr)
         reconcile = _run(
             [
-                sys.executable, "-B", str(REPO_ROOT / "beyin" / "install.py"),
+                sys.executable, "-B", str(REPO_ROOT / "vesper" / "install.py"),
                 "--vault", str(moved), "--state", str(self.state), "--reconcile-hooks",
             ],
             cwd=REPO_ROOT,
@@ -275,7 +320,7 @@ class LifecycleHooksTest(unittest.TestCase):
         # Verify idempotent second run
         second = _run(
             [
-                sys.executable, "-B", str(REPO_ROOT / "beyin" / "install.py"),
+                sys.executable, "-B", str(REPO_ROOT / "vesper" / "install.py"),
                 "--vault", str(moved), "--state", str(self.state), "--reconcile-hooks",
             ],
             cwd=REPO_ROOT,
@@ -291,12 +336,12 @@ class LifecycleHooksTest(unittest.TestCase):
         un = self._install(self.vault, self.state, "--uninstall")
         self.assertEqual(un.returncode, 1)
         err = json.loads(un.stderr)
-        self.assertIn("kur.py", err["message"])
+        self.assertIn("install.py", err["message"])
         self.assertNotIn("rollback", err["message"])
         journal.unlink()
 
         sys.path.insert(0, str(REPO_ROOT))
-        from beyin.fastpath import jev_auto_context_enabled
+        from vesper.fastpath import jev_auto_context_enabled
         jev_file = self.state / "jev.json"
         self.assertFalse(jev_auto_context_enabled(self.state))
         jev_file.write_text(json.dumps({"mode": "off", "features": ["auto_context"]}), encoding="utf-8")
@@ -307,15 +352,20 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertTrue(jev_auto_context_enabled(self.state))
 
         # Detached worker spawn should not emit ResourceWarning under -W default
-        hook = self.vault / ".claude" / "scripts" / "beyin_v3_hook.py"
-        res = _run(
-            [sys.executable, "-W", "default", "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", "claude"],
-            cwd=self.vault,
-            env=self.env,
-            stdin=json.dumps({"hook_event_name": "SessionStart", "session_id": "rw-1", "source": "startup"}),
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertNotIn("ResourceWarning", res.stderr)
+        hook = self.vault / ".claude" / "scripts" / "vesper_hook.py"
+        for payload in (
+            {"hook_event_name": "SessionStart", "session_id": "rw-1", "source": "startup"},
+            {"hook_event_name": "PostToolUse", "session_id": "rw-1", "tool_name": "Edit", "tool_input": {"file_path": str(self.vault / "memory" / "Core.md")}},
+            {"hook_event_name": "Stop", "session_id": "rw-1"},
+        ):
+            res = _run(
+                [sys.executable, "-W", "default", "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", "claude"],
+                cwd=self.vault,
+                env=self.env,
+                stdin=json.dumps(payload),
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("ResourceWarning", res.stderr, payload["hook_event_name"])
 
 
 if __name__ == "__main__":
