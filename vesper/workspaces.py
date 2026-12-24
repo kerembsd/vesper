@@ -140,7 +140,7 @@ def _read_registry(vault_root):
 def _writable_registry(vault_root):
     registry, _ = _read_registry(vault_root)
     if registry["schema_version"] > REGISTRY_SCHEMA_VERSION:
-        raise ValueError(f"{WORKSPACES_FILE} was written by a newer Beyin release; update before changing workspaces")
+        raise ValueError(f"{WORKSPACES_FILE} was written by a newer Vesper release; update before changing workspaces")
     return registry
 
 

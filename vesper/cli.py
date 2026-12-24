@@ -422,7 +422,7 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
     if _listing_refusal(note_folder) is not None:
         report["warnings"].append(
             "note_folder_refused: this process may not open " + str(note_folder) + ", so note writes fail here. "
-            "Beyin creates it for the owner's account only and a sandboxed client can run without that access. "
+            "Vesper creates it for the owner's account only and a sandboxed client can run without that access. "
             "Do not widen the permissions: run the write outside the sandbox or in a normal terminal.")
     config = vault / ".vesper-runtime.json"
     pinned = None
@@ -766,7 +766,7 @@ STATE_PERMISSION_REFUSALS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
 # then names the recovery step, in the shape doctor's update check reports it (recovery_status).
 RECOVERY_REQUIRED = {"status": "recovery_required", "command": "vesper.py recover"}
 RECOVERY_REQUIRED_HINT = (
-    "Tamamlanmamis guncelleme veya geri alma var; Beyin dosyalari iki surum arasinda kalmis olabilir. "
+    "Tamamlanmamis guncelleme veya geri alma var; Vesper dosyalari iki surum arasinda kalmis olabilir. "
     "Kurtarmak icin: vesper.py recover")
 # The way out for each settings or state file doctor can find damaged. Never a key of the file itself.
 DAMAGED_REPAIRS = {
@@ -2092,7 +2092,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     sub.add_parser("recover-views", help="Archive conflicting receipt views and regenerate from immutable receipts")
     sub.add_parser("skill-sync", help="Reconcile project-local shared skills")
     sub.add_parser("doctor", help="Read local hook health and pending metadata counts")
-    sub.add_parser("parts", help="Read-only list of the parts Beyin writes into this vault and their on/off state")
+    sub.add_parser("parts", help="Read-only list of the parts Vesper writes into this vault and their on/off state")
     hook = sub.add_parser("hook", help="Run an individual read-only hook job")
     hook.add_argument("action", choices=("run",))
     hook.add_argument("job", choices=("prompt-context",))

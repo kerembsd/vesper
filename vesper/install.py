@@ -665,8 +665,8 @@ def unpaired_block_refusal(name, text, appending=False):
     Beyin's (see managed.unpaired_marker_line); the message names the line to change."""
     line = unpaired_marker_line(text, appending)
     if line is not None:
-        raise ValueError(name + " line " + str(line) + ": this line begins with the Beyin block start marker, but "
-                         "Beyin cannot tell which lines belong to that block. If the line is your own text, reword it so it "
+        raise ValueError(name + " line " + str(line) + ": this line begins with the Vesper block start marker, but "
+                         "Vesper cannot tell which lines belong to that block. If the line is your own text, reword it so it "
                          "does not begin with the marker; otherwise restore the whole block. Then run the command "
                          "again. Nothing was changed.")
 

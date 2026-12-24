@@ -737,7 +737,7 @@ def audit_memory(
 
 def format_audit_human(report: dict) -> str:
     """Format auditor report as clean ASCII Turkish terminal output."""
-    lines = ['=== Ikinci Beyin Hafiza Denetim Raporu (Auditor) ===\n']
+    lines = ['=== Vesper Hafiza Denetim Raporu (Auditor) ===\n']
     target = report.get('target')
     notes_scanned = report.get('notes_scanned', 0)
     pairs_compared = report.get('pairs_compared', 0)

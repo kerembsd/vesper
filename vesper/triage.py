@@ -1058,7 +1058,7 @@ def _strip_terminal_controls(text) -> str:
 
 
 def format_human(report: dict) -> str:
-    lines = ['=== Ikinci Beyin Sindirim ve Durum Raporu (Triage) ===\n']
+    lines = ['=== Vesper Sindirim ve Durum Raporu (Triage) ===\n']
     inbox = report.get('inbox', {})
     lines.append('[Gelen Kutusu / Yakalananlar]')
     if inbox.get('status') == 'unavailable':
