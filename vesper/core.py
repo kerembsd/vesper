@@ -1,7 +1,7 @@
 """MemoryStore SQLite engine and retrieval orchestration for Vesper.
 
 Pure NLP, privacy/trust normalization, scope resolution, and context packing live in
-beyin_v3_core_text and are re-exported here for backwards compatibility.
+vesper.core_text and are re-exported here for backwards compatibility.
 """
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -336,7 +336,7 @@ class MemoryStore:
         that synchronization deleted (source removed or no longer valid) keeps its
         audit trail: the snapshot stored in its final delete event sets the
         boundary instead, because there is no current source left to verify.
-        Old snapshots expire under beyin_v3_retention.py; the newest event of a
+        Old snapshots expire under vesper.retention; the newest event of a
         current record is always kept (#585).
         """
         if audience not in ("public", "internal", "private"):
@@ -801,7 +801,7 @@ class MemoryStore:
     STRICT_EXCLUDE = ("daily/",)  # session logs are records, not knowledge; they match everything
 
     # Per-turn strict context ranks Markdown passages instead of whole notes and delivers the
-    # matching block (#83, beyin_v3_passage.py). An empty passage result is an answer.
+    # matching block (#83, vesper.passage). An empty passage result is an answer.
     STRICT_PASSAGES = True
 
     def _records(self):

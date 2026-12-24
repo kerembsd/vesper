@@ -4,7 +4,7 @@
 that the sync walk never descends into, at any depth. `<state>/index-root.json` holds
 `{"root_excluded_dirs": ["tmp"]}`: bare directory names kept out of the index at the vault root
 only, kept in its own file so rolling back to a release before root-only exclusions never makes
-`index.json` invalid. The engine prunes nothing by name on its own beyond beyin_v3_sync.EXCLUDED_DIRS:
+`index.json` invalid. The engine prunes nothing by name on its own beyond vesper.sync.EXCLUDED_DIRS:
 "Vendor" or "External" is a vendored code tree in one vault and a folder of supplier notes in
 another, so the user decides and every active name is shown by `sync` and `doctor`. This is an
 index setting, not a privacy boundary: a release before these files ignores them and indexes
@@ -405,7 +405,7 @@ def plan(state, vault, add=(), remove=(), root_add=(), root_remove=()):
 def _write_json(state, filename, document):
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
-    # One prefix for both files: the temp sweep (beyin_v3_retention) knows this name in every release.
+    # One prefix for both files: the temp sweep (vesper.retention) knows this name in every release.
     fd, temporary = tempfile.mkstemp(prefix='.index-', dir=state)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as out:

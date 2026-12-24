@@ -410,7 +410,7 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
                                                                            'home directory or one of its parents'):
             # A checkout that holds the vault or the state (a home dotfiles repo tracking the vault
             # included), or sits inside a vault, is refused as a whole: linking a subfolder would
-            # still put Beyin's writes into that repository.
+            # still put Vesper's writes into that repository.
             raise KapiError('refused', _refusal(root, vault, state))
         root = folder  # only a checkout as wide as home or a disk (a dotfiles repo) falls back
     reason = _refusal(root, vault, state)

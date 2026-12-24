@@ -1,4 +1,4 @@
-"""Opt-in local secret redaction for user-authored V3 write commands.
+"""Opt-in local secret redaction for user-authored Vesper write commands.
 
 Known patterns and safe custom literals are scanned in raw and normalized text
 (including code blocks), redacting the union of original spans. Normalization reads

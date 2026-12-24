@@ -369,10 +369,7 @@ def goal_context(vault, state, harness, event, payload):
 def receipt_context(vault, state, *, learning_review=None):
     """The newest receipt by its created_at stamp (#112), read from the runtime index."""
     import sqlite3
-    try:
-        from vesper.projections import current_receipt
-    except ImportError:  # Incomplete update: an older reader cannot verify live receipt refs.
-        return ""
+    from vesper.projections import current_receipt
     database = Path(state) / "memory.sqlite3"
     if database.is_symlink() or not database.is_file():
         return ""
@@ -956,7 +953,7 @@ def drain_queue(vault, state, maintenance=False):
             held = []
             off = (('seed/companion', 'jobs/skill-mirror', 'jobs/receipt-gate')
                    if os.path.lexists(Path(vault) / '.vesper-parts.json') else ())
-        if (state / 'v3-install.json').exists() and 'seed/companion' not in off:
+        if ((state / 'vesper-install.json').exists() or (state / 'v3-install.json').exists()) and 'seed/companion' not in off:
             from vesper.companion import initialize
             initialize(vault, state)
         engine = SyncEngine(vault, state)
@@ -1025,7 +1022,7 @@ def drain_queue(vault, state, maintenance=False):
     # A degraded scan is complete but excluded one or more invalid sources. The
     # fresh healthy subset may be injected with an explicit warning. Source
     # conflicts still block acknowledgement because ownership is ambiguous.
-    # Receipt view conflicts (outcomes.md, daily/v3) own no queued event (#323).
+    # Receipt view conflicts (outcomes.md, daily/) own no queued event.
     source_conflicts = SyncEngine._write_blockers(result)
     if (result.get("status") in ("ok", "succeeded", "synced", "degraded")
         or (result.get("status") == "conflict" and not source_conflicts)) and not source_conflicts:
@@ -2172,7 +2169,7 @@ def main(*, grant_origin=None, gate=None):
                     else:
                         detail = f'{recent} in the last 7 days'
                     from vesper.fastpath import companion_enabled_fast
-                    sources = 'Last-Session/Threads and current sources' if companion_enabled_fast(vault) else 'current sources'
+                    sources = 'Session/Threads and current sources' if companion_enabled_fast(vault) else 'current sources'
                     coverage_notice = (f'Prior checkpoints may lack structured receipts ({detail}); '
                                        f'check {sources} for unfinished work.\n')
             topic_session = payload.get('session_id', 'unknown')

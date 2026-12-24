@@ -2,7 +2,7 @@
 
 Local-first, deterministic, and strictly read-only:
 - Compares candidate notes across knowledge, projects, and notes directories.
-- Measures lexical overlap (containment and Jaccard) using V3 stemmer and stopwords.
+- Measures lexical overlap (containment and Jaccard) using Vesper stemmer and stopwords.
 - Identifies status/outcome contradictions across time (antonym pairs).
 - Generates actionable, non-destructive advice (superseding, consolidation, linking).
 - Respects privacy (visibility: private) and untrusted boundaries.

@@ -8,7 +8,7 @@ import re
 import stat
 import unicodedata
 
-NAMES = ('Core.md', 'Soul.md', 'Rules.md', 'Session.md', 'Threads.md', 'Journal.md')
+NAMES = ('Core.md', 'Rules.md', 'Session.md', 'Threads.md', 'Journal.md')
 
 
 LIMITS = {'Session.md': 3000, 'Threads.md': 8000}
@@ -115,7 +115,7 @@ def directory(vault, *, strict=False):
                 continue
             if is_named:
                 named.append(path)
-            elif any(is_type(path / name, 'file') for name in ('Core.md', 'Soul.md')):
+            elif is_type(path / 'Core.md', 'file'):
                 candidates.append(path)
         except OSError as exc:
             # A named identity that cannot be inspected may still compete with

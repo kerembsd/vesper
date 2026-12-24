@@ -220,8 +220,7 @@ def _checked_source(engine, source):
     folded = [part.casefold() for part in parts]
     if Path(source).suffix.lower() != '.md':
         raise ValueError('only Markdown sources are supported')
-    if (folded[0] in ('tasks', 'receipts') or
-            folded[:2] in (['daily', 'v3'], ['knowledge', 'v3'])):
+    if folded[0] in ('tasks', 'receipts'):
         raise ValueError('managed source; use the dedicated Vesper command')
     if (folded[-1] in EXCLUDED_FILES or folded[-1].startswith('setup-') or
             any(part in EXCLUDED_DIRS for part in folded[:-1])):

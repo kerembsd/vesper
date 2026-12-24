@@ -44,7 +44,7 @@ MAX_AGE_SECONDS = 24 * 3600
 MAX_FILE_BYTES = 262144
 MAX_RECORDS = 512    # ~140 bytes per id with one window: far below MAX_FILE_BYTES
 MAX_WINDOWS = 8      # windows remembered per id
-WINDOW_PREFIX = 150  # beyin_v3.MIN_CONTEXT_TEXT: clipping keeps at least this much of a window
+WINDOW_PREFIX = 150  # vesper.core_text.MIN_CONTEXT_TEXT: clipping keeps at least this much of a window
 
 
 def _is_link_or_reparse(path):
@@ -208,7 +208,7 @@ def drop_delivered(state, harness, session, context, now=None):
     """Return (context without held-back records, duplicates).
 
     The returned context keeps the same type, unclipped `sources`, and the `wider`, `extensions`
-    and `evidence` attributes of kept records (beyin_v3.PackedContext), so render_context repacks
+    and `evidence` attributes of kept records (vesper.core_text.PackedContext), so render_context repacks
     them from the originals and hands the budget of the held-back records to the new ones instead
     of re-clipping earlier clips.
     """

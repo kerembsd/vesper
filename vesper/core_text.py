@@ -486,7 +486,7 @@ def _receipt_lf(text):
 def _receipt_same_summary(indexed, summary):
     """Replay identity against an indexed summary, ignoring CRLF/CR/LF spelling.
 
-    V3.12 and older read a CRLF checkout (core.autocrlf) by dropping only the
+    Older releases read a CRLF checkout (core.autocrlf) by dropping only the
     final LF, so the index kept a trailing CR no writer sent. That one final
     CR may be absent from a replay; any other text difference still conflicts.
     """
@@ -967,7 +967,7 @@ def _scope_warning(message):
 
 
 def _settings_bytes(path):
-    """A vault settings file read as beyin_v3_preferences.read_settings_bytes reads it: a pipe or
+    """A vault settings file read as vesper.preferences.read_settings_bytes reads it: a pipe or
     device under the name raises ValueError instead of blocking the hook. A 3.25.1 copy of that
     module beside this one (interrupted update, rollback) lacks the reader; the file is then read
     as before."""

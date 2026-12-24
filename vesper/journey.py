@@ -37,7 +37,7 @@ _THREAD_CLOSING_KEYS = frozenset({
 })
 
 _COMPANION_STRUCTURAL_FILES = frozenset({
-    'Core.md', 'Soul.md', 'Rules.md', 'Rules-Detail.md', 'Session.md', 'Threads.md', 'Journal.md', 'Decisions.md',
+    'Core.md', 'Rules.md', 'Rules-Detail.md', 'Session.md', 'Threads.md', 'Journal.md', 'Decisions.md',
 })
 _NON_CONTENT_NOTES = frozenset({'knowledge/index.md', 'knowledge/log.md'})
 _CLOSED_THREADS_HEADING = re.compile(r'(?im)^##[ \t]+(?:Closed|Kapan|Kapal[ıi])')
@@ -696,7 +696,7 @@ def live_details(vault, state, store, window, first_clients):
     for record in records:
         source = record['source']
         if (record['id'] in superseded or record.get('generated') or not allowed(source)
-                or source.startswith(('receipts/', 'knowledge/v3/'))
+                or source.startswith('receipts/')
                 or source in ('knowledge/outcomes.md', 'knowledge/journey.md', 'knowledge/MOC.md')
                 or source in _NON_CONTENT_NOTES):
             continue

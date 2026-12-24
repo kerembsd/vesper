@@ -32,30 +32,7 @@ import unicodedata
 
 from vesper.core_text import HARNESSES, MIN_CONTEXT_TEXT, STOPWORDS, _allowed_statuses, _fold, _json, _name_match_score, _query_compounds, _query_roots, _status_allowed, _strict_terms, _tokens, pack_context, pack_widened
 from vesper.blocks import BLOCK_TARGET, BLOCK_OVERLAP, HEAD_TITLE_CHARS, _STRICT_PARTICLE_SURFACES, _HEADING, _FENCE, _SENTENCE, _heading, _BULLET_LINE, _windows, split_blocks, _partial
-from vesper.core_text import _particle_stripped_tokens
-
-try:
-    from vesper.core_text import _check_deadline, _context_deadline
-except ImportError:  # Older cores have no hook deadline.
-    _context_deadline = None
-
-    def _check_deadline():
-        pass
-
-try:
-    from vesper.core_text import _detail_terms, _link_topic, _link_weight, _specific_names
-except ImportError:  # Interrupted update with a 3.25.2 core. Only ranking refinements are optional.
-    def _detail_terms(terms):
-        return frozenset()
-
-    def _specific_names(names, matches, wanted):
-        return names
-
-    def _link_topic(query, terms):
-        return query, frozenset()
-
-    def _link_weight(shared, link_terms):
-        return 1.0
+from vesper.core_text import _check_deadline, _context_deadline, _detail_terms, _link_topic, _link_weight, _particle_stripped_tokens, _specific_names
 
 
 # #83 chose 0.15 on one 263-note Turkish vault without a coverage cap. With the cap, on a
@@ -66,7 +43,7 @@ except ImportError:  # Interrupted update with a 3.25.2 core. Only ranking refin
 FLOOR = 0.20
 MIN_SHARED = 2  # Multiword queries; one-word queries require one match at the same floor.
 COVERAGE_CAP = 4
-# V3's default strict exclusions. receipts/ remains excluded even with strict_keep.
+# Vesper's default strict exclusions. receipts/ remains excluded even with strict_keep.
 DEFAULT_EXCLUDE = ("daily/", "receipts/")
 CONFIG_NAME = "retrieval.json"
 CACHE_NAME = "passages.json"

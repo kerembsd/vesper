@@ -60,7 +60,7 @@ def _recovery_phrase_spans(value):
 
 
 # Receipt hashes this device forgot itself (receipt-forget --apply). Written by
-# beyin_v3_receipt_forget under the same name; machine-local state, never a preference.
+# receipt_forget under the same name; machine-local state, never a preference.
 RECEIPT_FORGET_RECORD = 'receipt-forget-local.json'
 
 
@@ -1122,7 +1122,7 @@ class SyncEngine:
         _check_stored_receipt_refs(refs)
         # The released reading, byte for byte: drop only the writer's final LF.
         # A CRLF checkout (core.autocrlf) keeps a trailing CR here, exactly as
-        # V3.12 and older index it, so a row indexed by this engine still matches
+        # Older releases index it, so a row indexed by this engine still matches
         # their exact comparison after a rollback; replays tolerate that one CR.
         summary = body[:-1] if body.endswith('\n') else body
         # A legacy summary ending in CR fused with the writer's final LF. An
@@ -1145,7 +1145,7 @@ class SyncEngine:
         created_at, session = metadata.get('created_at'), metadata.get('session')
         if created_at is not None:
             # The stamp stays as written: UTC up to 3.29.0, the writer's local time and offset since (#1546).
-            # Projections name daily/v3 by its local day (#149).
+            # Projections name daily/ by its local day (#149).
             if not isinstance(created_at, str) or datetime.fromisoformat(created_at).date().isoformat() != created_at[:10]:
                 raise ValueError('invalid receipt created_at')
             event['created_at'] = created_at
@@ -1869,7 +1869,6 @@ class SyncEngine:
         if not source.endswith('.md'):
             raise ValueError('new semantic notes belong under notes/, knowledge/, or a project folder and must end with .md')
         if (folded[0] in ('tasks', 'receipts') or
-                folded[:2] in (['daily', 'v3'], ['knowledge', 'v3']) or
                 folded == ['knowledge', 'outcomes.md']):
             raise ValueError(
                 'new semantic notes belong under notes/, knowledge/, or a project folder; '
@@ -2185,7 +2184,7 @@ class SyncEngine:
             raise ValueError('harness and refs required')
         summary, redacted = self._protect(_receipt_lf(summary))
         links = self._links(links)
-        # Local wall time with its own offset (#1546): still one exact instant, and daily/v3 keeps showing
+        # Local wall time with its own offset (#1546): still one exact instant, and daily/ keeps showing
         # the hour it was where the work happened, whichever zone the vault is opened in later.
         created = datetime.now(timezone.utc).astimezone()
         event = {'event_id': event_id, 'summary': summary, 'refs': refs, 'harness': harness, 'created_at': created.isoformat()}

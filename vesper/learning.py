@@ -1,4 +1,4 @@
-"""V3 Learning Candidate Ledger (RFC #368 P0-A/Package 2).
+"""Vesper Learning Candidate Ledger (RFC #368 P0-A/Package 2).
 
 Maintains lightweight, source-linked learning candidates before knowledge distillation.
 Persisted in state/learning-state.jsonl; zero network, zero external dependencies.
@@ -235,7 +235,7 @@ def opening_review(vault, state, source, event):
 def _ledger_lock(state_dir: Path, timeout: float = 10.0, step: float = 0.05, *, lock_name=LEARNING_LOCK_FILE):
     """Serialize ledger writers with an OS advisory lock.
 
-    Inline on purpose: the release packages only beyin_v3*.py, so the source tree's
+    Inline on purpose: the release packages only vesper/*.py, so the source tree's
     _portalock.py helper is missing from an installed vault (#151). The lock file stays,
     since unlinking a held lock file lets a later process lock a new inode.
     """

@@ -23,7 +23,7 @@ from vesper.core_text import sensitive_fold
 
 FOLDER = 'correction-cues'
 CUE_WINDOW_DAYS = 7
-COMPANION_RULES = ('Rules.md', 'Core.md', 'Soul.md')
+COMPANION_RULES = ('Rules.md', 'Core.md')
 PROJECT_RULES = ('Rules.md', '.rules.md', 'rules.md')  # the names project_rule_record reads
 MAX_CUE_BYTES = 65536
 _FILE = re.compile(r'([a-z]+)-([0-9a-f]{24})\.json')
@@ -106,7 +106,7 @@ def _automated(harness, payload):
 
 
 def _receipt_opt_out(state, raw):
-    """The receipt reminder's own session marker (beyin_v3_hook.receipt_reminder), which also holds
+    """The receipt reminder's own session marker (vesper.hook_impl.receipt_reminder), which also holds
     for a session that opted out before correction cues existed."""
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     return (Path(state) / 'receipt-reminders' / (digest + '.optout')).exists()
@@ -198,6 +198,6 @@ def session_notice(vault, state, current=None):
     if not found:
         return ''
     last, harness, session = found[-1]
-    return (f'Earlier sessions with a possible user correction or preference and no change to Rules.md, '
-            f'Core.md or Soul.md since: {len(found)} (latest {datetime.fromtimestamp(last).date().isoformat()}, '
+    return (f'Earlier sessions with a possible user correction or preference and no change to Rules.md or '
+            f'Core.md since: {len(found)} (latest {datetime.fromtimestamp(last).date().isoformat()}, '
             f'session {session[:8]}). Review and save what still holds.\n')

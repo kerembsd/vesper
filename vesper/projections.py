@@ -865,7 +865,7 @@ def recent_receipts(db, days=7, limit=20, today=None, vault=None, since=None, un
 
     Without since/until the window is the last `days` UTC calendar days ending today. Either
     bound replaces that window with an explicit range (#229). A date bound is a local calendar
-    day, the day receipt_day gives and daily/v3 is named by: since keeps receipts whose local
+    day, the day receipt_day gives and daily/ is named by: since keeps receipts whose local
     day is that day or later, until keeps them through the end of that day, so the same date in
     both returns that one day. A datetime bound is an exact instant, inclusive. Days are compared
     as dates and no midnight instant is computed, so a day with a clock change needs no special
@@ -1272,13 +1272,12 @@ RECEIPT_VIEW_REASONS = frozenset((
 
 
 def is_receipt_view_source(source, *, proven=False):
-    """Legacy reserved paths, or a flat path with independent ownership evidence.
+    """Reserved receipt view paths, or a flat daily path with independent ownership evidence.
 
     A flat filename alone is never evidence: ordinary human daily notes use it too.
     Callers may prove ownership with tracking rows, generated metadata or an archive.
     """
-    return isinstance(source, str) and (source in ('knowledge/outcomes.md', 'knowledge/v3/outcomes.md') or
-        re.fullmatch(r'daily/v3/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md', source) is not None or
+    return isinstance(source, str) and (source == 'knowledge/outcomes.md' or
         (proven and re.fullmatch(r'daily/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md', source) is not None))
 
 
@@ -1405,7 +1404,7 @@ def archived_receipt_view_aliases(engine, warnings):
     also accepted; unrelated equal-content files at other paths are not.
     """
     aliases = set()
-    for root in (engine.root / 'knowledge', engine.root / 'knowledge/v3', engine.root / 'daily', engine.root / 'daily/v3'):
+    for root in (engine.root / 'knowledge', engine.root / 'daily'):
         archive_dir = root / '.archive'
         if archive_dir.is_symlink() or not archive_dir.is_dir():
             continue
@@ -1457,10 +1456,10 @@ def archived_receipt_view_aliases(engine, warnings):
 
 
 def receipt_day(created_at, zone=None):
-    """Local calendar day (YYYY-MM-DD) that names daily/v3 for this stamp; None for an unreadable stamp.
+    """Local calendar day (YYYY-MM-DD) that names daily/ for this stamp; None for an unreadable stamp.
 
-    A stamp keeps the offset it was written with (UTC in receipts up to 3.29.0, #1546); the human-read file
-    name follows this machine's local day, the same day beyin_v3_bridge calls "today" (#149).
+    A stamp keeps the offset it was written with; the human-read file name follows this
+    machine's local day, the same day vesper.bridge calls "today".
     """
     instant = _receipt_instant(created_at)
     if instant is None:
@@ -1539,12 +1538,8 @@ def _literal_path_placeholders(summary):
 
 
 def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=False, receipt_sources=None,
-                           released_format=False, plan_only=False):
-    """Render receipts without side effects; include_human_daily is for comparison only.
-
-    released_format reproduces the bytes V3.10-V3.12 wrote (hash-named links, no
-    withheld summaries). It only proves ownership of an older view; never write it.
-    """
+                           plan_only=False):
+    """Render receipts without side effects; include_human_daily is for comparison only."""
     _hash, _, render = engine.projection_helpers()
     from vesper.preferences import read_daily_layout
     layout = read_daily_layout(engine.root)
@@ -1559,10 +1554,10 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
     events = [json.loads(payload) for event_id, payload in rows
               if receipt_sources is None or 'receipts/' + _hash(event_id) + '.md' in receipt_sources]
     # An external-work receipt refers only to itself; its own file going away is no privacy signal.
-    hidden = set() if released_format or plan_only else _hidden_ref_sources(
+    hidden = set() if plan_only else _hidden_ref_sources(
         db, [ref for event in events for ref in _event_refs(event)], engine.root,
         may_be_missing={'receipts/' + _hash(event['event_id']) + '.md' for event in events if external_work_reason(event)})
-    protected = {} if released_format or plan_only else protected_receipt_refs(db, events, engine.root, hidden)
+    protected = {} if plan_only else protected_receipt_refs(db, events, engine.root, hidden)
     for event in events:
         source = 'receipts/' + _hash(event['event_id']) + '.md'
         if not event.get('created_at'):
@@ -1575,7 +1570,7 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
             continue
         withheld = plan_only or event['event_id'] in protected or bool(hidden.intersection(_event_refs(event)))
         summary = WITHHELD_SUMMARY if withheld else event['summary']
-        if not released_format and '/<' in summary:
+        if '/<' in summary:
             summary = _literal_path_placeholders(summary)
         # The agent-chosen event id usually names the same work as the summary, so a
         # withheld receipt keeps the bare hash link, as recap shows no event id either.
@@ -1583,10 +1578,10 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
                              '' if withheld else event['event_id']))
     desired = {}
     # Ownership checks must reproduce the complete pre-limit view.
-    outcomes = deque(maxlen=None if receipt_sources is not None or released_format else OUTCOMES_LIMIT)
-    # Only live views check the disk; ownership proofs (receipt_sources) and the released format do not.
+    outcomes = deque(maxlen=None if receipt_sources is not None else OUTCOMES_LIMIT)
+    # Only live views check the disk; ownership proofs (receipt_sources) do not.
     existing_receipts = None
-    if not released_format and receipt_sources is None:
+    if receipt_sources is None:
         existing_receipts = _present_receipt_names(engine)
     missing_warned = set()
     for day, items in sorted(grouped.items()):
@@ -1603,15 +1598,15 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
                         'reason': 'receipt source file missing on disk; rendered without wikilink',
                     })
             else:
-                link = f'[[{source}]]' if released_format else _receipt_link(source, event_id)
+                link = _receipt_link(source, event_id)
             # The stamp exactly as the receipt holds it: every release renders the same bytes, so a synced
-            # vault or a rollback never takes this view for a manual edit (#1546).
+            # vault or a rollback never takes this view for a manual edit.
             entries.append(f'## {at}\n\n{summary}\n\nSource: {link}\n')
             outcomes.append(f'- {day}: {summary}\n  Source: {link}\n')
-        relative = f'daily/{day}.md' if layout == 'flat' else f'daily/v3/{day}.md'
+        relative = f'daily/{day}.md'
         # Omit human notes before sync claims desired paths as view provenance.
         # A human daily must not affect which receipts qualify for the shared index.
-        if include_human_daily or layout != 'flat' or not _human_daily(engine, relative, tracked, warnings):
+        if include_human_daily or not _human_daily(engine, relative, tracked, warnings):
             desired[relative] = render({'generated': True, 'kind': 'receipt-index'}, '# Recorded outcomes\n\nAgent-authored claims, not independently verified facts.\n\n'+'\n'.join(entries))
     if outcomes:
         guide = ''
@@ -1626,7 +1621,7 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
 
 def _human_daily(engine, relative, tracked, warnings=None):
     """Unowned flat notes without receipt-index metadata win, including during recovery."""
-    if not relative.startswith('daily/') or relative.startswith('daily/v3/'):
+    if not relative.startswith('daily/'):
         return False
     try:
         # Path proof must happen even for tracked paths. A symlink or an
@@ -1760,39 +1755,23 @@ def _adopt_stale_receipt_views(engine, db, desired, _hash):
                 discovered[relative] = _hash(raw)
         except (ValueError, OSError, UnicodeError):
             continue  # the scan already reported unsafe paths; no new ownership
-    from vesper.preferences import read_daily_layout
-    layout_off = read_daily_layout(engine.root) == 'off' if discovered else False
-    comparison_views = None
     for relative, observed_hash in discovered.items():
         if relative in desired:
             continue
-        # Metadata proves an orphan belongs to receipt projections; it does
-        # not prove its present bytes were never edited. Only an exact match
-        # to the opposite layout's deterministic output permits clean removal.
-        alternate = ('daily/' + relative[len('daily/v3/'):] if relative.startswith('daily/v3/')
-                     else 'daily/v3/' + relative[len('daily/'):] if relative.startswith('daily/') else None)
-        expected = desired.get(alternate)
-        if expected is None and alternate is not None and not layout_off:
-            # A human-owned target is absent from the write plan, but its
-            # deterministic receipt bytes can still prove the old view unchanged.
-            if comparison_views is None:
-                comparison_views = _receipt_view_contents(engine, db, include_human_daily=True)
-            expected = comparison_views.get(alternate)
-        # Both the legacy raw render and the LF projection are deterministic.
-        # Compare the observed raw hash; normalizing unknown bytes grants no ownership.
+        # Only an exact match to the deterministic output permits clean removal.
+        expected = desired.get(relative)
         owned_hash = observed_hash if expected is not None and observed_hash in (
             _hash(expected), _hash(_receipt_lf(expected))) else ''
         db.execute(f'INSERT OR IGNORE INTO {_receipt_view_table(relative)} VALUES (?,?)', (relative, owned_hash))
 
 
 def _receipt_view_matches(engine, db, relative, raw, tracked, _hash):
-    """Prove newline-only drift against the last raw hash, including legacy mixed EOLs.
+    """Prove newline-only drift against the last raw hash, including mixed EOLs.
 
     Links only select a candidate. Neither links nor generated metadata grant
     ownership: its complete deterministic bytes must still match the saved hash.
-    A view saved by a released engine (V3.10-V3.12) is rebuilt in that format,
-    then replaced with the current one. Missing receipts, changed timezone or
-    another rendering, and unknown history fail closed.
+    Missing receipts, changed timezone or another rendering, and unknown history
+    fail closed.
     """
     if not tracked:
         return False
@@ -1803,19 +1782,11 @@ def _receipt_view_matches(engine, db, relative, raw, tracked, _hash):
         rb'\[\[(receipts/[0-9a-f]{64}\.md)(?:\||\]\])', raw)}
     if not sources:
         return False
-    alternate = None
-    if relative.startswith('daily/'):
-        alternate = ('daily/' + relative[len('daily/v3/'):] if relative.startswith('daily/v3/')
-                     else 'daily/v3/' + relative[len('daily/'):])
-    for released_format in (False, True):
-        candidates = _receipt_view_contents(engine, db, include_human_daily=True, receipt_sources=sources,
-                                            released_format=released_format)
-        candidate = candidates.get(relative)
-        if candidate is None and alternate is not None:
-            candidate = candidates.get(alternate)
-        if (candidate is not None and _hash(candidate) == tracked and
-                normalized == _receipt_lf(candidate.encode('utf-8'))):
-            return True
+    candidates = _receipt_view_contents(engine, db, include_human_daily=True, receipt_sources=sources)
+    candidate = candidates.get(relative)
+    if (candidate is not None and _hash(candidate) == tracked and
+            normalized == _receipt_lf(candidate.encode('utf-8'))):
+        return True
     return False
 
 
@@ -1879,7 +1850,7 @@ def project_receipts(engine, db, warnings=None, recover_views=False, recovered=N
 
 
 def _retire_stale_views(engine, db, desired, _hash, recover_views=False, recovered=None):
-    """Remove views this state wrote that are no longer projected, e.g. a UTC-named daily/v3 file after #149.
+    """Remove views this state wrote that are no longer projected, e.g. a UTC-named daily/ file.
 
     Only a file whose bytes still match the hash recorded when it was written is removed; an edited
     file is never touched and stays a visible conflict until the person moves or deletes it.
@@ -1943,8 +1914,8 @@ _FRONTMATTER_UPDATED = re.compile(_FRONTMATTER_KEY % '(?:updated|modified)' +
 # Agent concepts live in knowledge/; keep Knowledge/ as an alternate root.
 # The Stop hook imports these, so its reminder and doctor count the same notes.
 DISTILLATION_ROOTS = ('knowledge/', 'Knowledge/')
-# Generated views and the V2 compiler seeds change without any agent distilling.
-NOT_DISTILLATION = ('knowledge/outcomes.md', 'knowledge/v3/', 'knowledge/index.md', 'knowledge/log.md')
+# Generated views and index seeds change without any agent distilling.
+NOT_DISTILLATION = ('knowledge/outcomes.md', 'knowledge/index.md', 'knowledge/log.md')
 
 
 def is_distillation_path_excluded(relative):

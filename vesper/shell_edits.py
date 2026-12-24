@@ -403,7 +403,7 @@ class _Probe:
         """Receipt views the sync rewrites for any session's receipt are not this session's edit.
 
         Compared case-insensitively too: on a case-insensitive volume resolve() keeps the typed
-        case, so `Daily/V3/...` is the same view file. On a case-sensitive one this only skips.
+        case, so `Daily/...` is the same view file. On a case-sensitive one this only skips.
         """
         from vesper.projections import is_receipt_view_source
         folded = relative.casefold()

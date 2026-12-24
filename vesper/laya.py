@@ -2,7 +2,7 @@
 
 Laya (https://github.com/NandhaKishorM/laya, Apache-2.0) is an open-weights System One
 decision model. Its `laya-serve` server speaks the same POST /v1/systemone protocol as Jev.
-Beyin never imports its Python package or torch: the server is a separate local process,
+Vesper never imports its Python package or torch: the server is a separate local process,
 reached only over a loopback address.
 
 Laya encodes every question as its own row and keeps only the first 512 (english) or 1024

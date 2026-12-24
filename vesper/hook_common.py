@@ -79,7 +79,7 @@ def prompt_text(payload):
 def _get_session_receipts(database, harness, session, since):
     """Every receipt of the edit window, oldest first.
 
-    Same (harness, session, created_at) match as beyin_v3_projections.refresh_gaps. The
+    Same (harness, session, created_at) match as vesper.projections.refresh_gaps. The
     learning check reads all of them: a later receipt can cite the note an earlier one
     lacked, or declare a learning after an earlier 'Öğrenilen: yok' (#1517).
     """
@@ -115,7 +115,7 @@ def _get_session_receipt(database, harness, session, since):
 
 
 def reminder_opt_out(folder, digest, *, strict=False):
-    """[kaydetme] for this session: .optout, or the empty .done/.kdone pair that hooks before #754 wrote.
+    """Opt-out marker for this session: .optout, or an empty .done/.kdone pair from earlier hooks.
     A pair the reminders wrote names its window, so it is not an opt-out.
     With strict=True, propagate I/O errors other than a missing marker."""
     folder = Path(folder)

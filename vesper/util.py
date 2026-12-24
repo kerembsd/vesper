@@ -1,6 +1,6 @@
 """Zero-dependency shared low-level utilities for Vesper.
 
-This module must never import any other beyin module so it remains a pure leaf
+This module must never import any other vesper module so it remains a pure leaf
 in the dependency graph.
 """
 import ctypes

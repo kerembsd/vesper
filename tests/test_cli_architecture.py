@@ -382,17 +382,17 @@ class CliArchitectureTest(unittest.TestCase):
                 self.assertIn("is invalid", prefs[key])
                 self.assertNotIn("gecersiz", prefs[key])
 
-            # 8. bridge.GEMINI_BLOCK recognizes both legacy vesper-v3-bridge and new vesper-bridge
+            # 8. bridge.GEMINI_BLOCK recognizes only new vesper-bridge
             new_block = bridge.gemini_md_content()
             self.assertIn("<!-- vesper-bridge:start -->", new_block)
             self.assertIsNotNone(bridge.GEMINI_BLOCK.search(new_block))
             old_block = new_block.replace("vesper-bridge", "vesper-v3-bridge")
-            self.assertIsNotNone(bridge.GEMINI_BLOCK.search(old_block))
+            self.assertIsNone(bridge.GEMINI_BLOCK.search(old_block))
 
             # 9. Interrupted install recovery succeeds without ROOT / 'beyin'
             journal = {
                 "schema": 1, "vault": str(vault.resolve()), "direction": "update",
-                "from_version": "3.0.0", "to_version": "3.0.0", "operations": [],
+                "from_version": "1.0.0", "to_version": "1.0.0", "operations": [],
             }
             (state / "update-journal.json").write_text(json.dumps(journal), encoding="utf-8")
             recovered = installer.install(vault, state)
@@ -419,6 +419,15 @@ class CliArchitectureTest(unittest.TestCase):
             "encoded_beyin_hook",
             "_beyin_handler",
             "kept_legacy",
+            "V2_WINDOW_NOTE",
+            "without_v2_window",
+            "_LEGACY_LATEST_RULES",
+            "vesper-v3-bridge",
+            "_GEMINI_LEGACY_LINE",
+            "released_format",
+            ".v3-backup-",
+            ".v3-skill-",
+            "Last-Session/Threads",
         )
         offenders: list[str] = []
         for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):

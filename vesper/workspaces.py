@@ -604,7 +604,7 @@ def _plan(vault_root, workspace_id, kind="general", name=None, description=None,
 
 
 def _outside_scope(root, workspace_id, files):
-    """Files retrieval would not keep inside this workspace (beyin_v3.record_scope)."""
+    """Files retrieval would not keep inside this workspace (vesper.core_text.record_scope)."""
     from vesper.core_text import read_project_scopes as runtime_scopes, record_scope
     from vesper.frontmatter import parse
     scopes = runtime_scopes(root) or {"folders": [], "shared_unscoped": False}

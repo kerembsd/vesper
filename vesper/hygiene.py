@@ -1,10 +1,10 @@
-"""Local hygiene mechanisms ported from MrMerkus/MMS into the V3 shape.
+"""Local hygiene mechanisms ported from MrMerkus/MMS into the Vesper shape.
 
 Reads files and directories only: no model call, no network. Writes are limited
 to the hook path the user opted into (soru cooldown markers and the touch log)
 and to the settings file the CLI saves, all under the runtime state, never
 inside the vault. The word cap reports; it never splits or moves a file. The
-done-task sweep reports; V3 stores record identity in the runtime database by
+done-task sweep reports; Vesper stores record identity in the runtime database by
 source path, so moving a source out from under a record would orphan its
 history, which is why there is no automatic move here (MMS kapanis.sh moves
 because its vault has no index). Human lines are ASCII Turkish, matching the
@@ -79,7 +79,7 @@ SORU_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node
                             r'inbox|archives?|arsiv|arsivler)')
 # Kasa-class folders: personal or financial content that must never reach the
 # session context through the hygiene channels. The MMS vault answered this with
-# a dedicated kasa/ folder its loader never opens; a V3 vault has no such
+# a dedicated kasa/ folder its loader never opens; a Vesper vault has no such
 # folder, so the same guarantee is enforced by name and by finding: any
 # top-level folder whose name carries one of these words is skipped by every
 # scan here and reported in boundary() so the owner knows the guarantee is active.
@@ -330,7 +330,7 @@ def _front_header(text):
 
 
 def _front_values(text, keys):
-    """Folded frontmatter string values for keys, from JSON (what V3 writes) or flat YAML."""
+    """Folded frontmatter string values for keys, from JSON (what Vesper writes) or flat YAML."""
     header, lines = _front_header(text)
     if header is None:
         return {}
@@ -373,7 +373,7 @@ def flat_front_value(value):
 
 
 def _front_status(text):
-    """The frontmatter status, folded, from JSON (what V3 writes) or flat YAML frontmatter; else None."""
+    """The frontmatter status, folded, from JSON (what Vesper writes) or flat YAML frontmatter; else None."""
     from vesper.core_text import _status_word
     from vesper.frontmatter import parse
     try:
@@ -814,9 +814,9 @@ def closed_tasks(vault, days=30, limit=20, now=None):
     Scans task sources under tasks/ for a done/cancelled (or kapandi) frontmatter
     status, older than the number of days by file mtime (metadata carries
     updated_at only when the writer set it, so mtime is the independent bound).
-    The status is read from the frontmatter only: V3 itself writes JSON
+    The status is read from the frontmatter only: Vesper itself writes JSON
     frontmatter (`"status": "done"`), Obsidian writes flat YAML, and a body line
-    that happens to start with "status: done" is not a task status. V3 keeps
+    that happens to start with "status: done" is not a task status. Vesper keeps
     source paths in the runtime database; a kapanis move would sever every
     receipt ref and revision history, so nothing here moves or writes a file.
     Lists the oldest first.

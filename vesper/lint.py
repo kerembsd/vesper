@@ -651,8 +651,6 @@ def lint_vault(vault_root, folder=None, *, state=None):
 
     def classified(path):
         parts = tuple(dir_key(part) for part in path.split('/')[:-1])
-        if parts[:2] in (('knowledge', 'v3'), ('daily', 'v3')):
-            return False
         if any(part in excluded for part in parts):
             return False
         return not (parts and parts[0] in root_excluded)
@@ -802,7 +800,7 @@ def _moc_reader(metadata, relative, scopes):
     """(scope, visibility rank) of the MOC exactly as retrieval will gate it.
 
     retrieval delivers a record to an explicit --project only inside its scope
-    (beyin_v3.record_scope) and to an audience only by its visibility.
+    (vesper.core_text.record_scope) and to an audience only by its visibility.
     """
     from vesper.core_text import record_scope
     project = metadata.get("project")
@@ -904,7 +902,7 @@ def _read_held(fd):
 def _replace_if_unchanged(path, data, expected):
     """Replace path with data only while it still matches the snapshot the new text came from.
 
-    Obsidian does not take Beyin's lock, so the bytes, mtime, size and inode are checked
+    Obsidian does not take Vesper's lock, so the bytes, mtime, size and inode are checked
     again right before the rename. On POSIX the old file stays open across the rename: an
     in-place save that lands in the remaining window is detected and its bytes put back.
     """

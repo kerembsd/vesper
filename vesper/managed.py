@@ -11,7 +11,7 @@ START, END = "<!-- vesper:start -->", "<!-- vesper:end -->"
 # The installer writes each marker on a line of its own, so only a start marker that begins a line
 # and an end marker that ends one delimit the block: prose that names a marker inside a sentence
 # stays the user's text, and so does a line that both begins with the start marker and ends with
-# the end marker (Beyin never writes a one-line block). (A block re-wrapped by an editor can carry
+# the end marker (Vesper never writes a one-line block). (A block re-wrapped by an editor can carry
 # text after the start marker or before the end marker on the same line; it is still found.)
 # A block runs from such a start marker to the first such end marker after it, so an end marker
 # that closes no open block is never part of one. The installer, uninstall and the drift check
@@ -29,11 +29,11 @@ def _line_number(text, match):
 
 def unpaired_marker_line(text, appending=False):
     """Line number (1-based) of a start marker that would make AGENTS_BLOCK take lines that are not
-    Beyin's; None when the block it finds can be trusted.
+    Vesper's; None when the block it finds can be trusted.
 
     A second start marker before the end marker means one of the two is someone's prose, and the
     block would run from the first one over every line between them. The line returned is that
-    first one: whichever of the two is Beyin's, rewording or removing it can only leave lines
+    first one: whichever of the two is Vesper's, rewording or removing it can only leave lines
     outside a block, never put the lines above the second marker into one. With appending, the
     caller is about to put a new block after the text, so a start marker that no end marker
     follows would pair with the new block's end; without it, nothing can pair with that marker and

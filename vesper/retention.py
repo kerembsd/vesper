@@ -69,8 +69,8 @@ COMPACT_BATCH = 5000
 CHECK_INTERVAL_SECONDS = 86400
 MARK_INTERVAL_SECONDS = 86400
 TEMP_MAX_AGE_SECONDS = 86400
-JEV_CACHE_MAX_AGE_SECONDS = 86400  # the cache_ttl cap in beyin_v3_jev_client._validated
-SESSION_MARKER_MAX_AGE_SECONDS = 24 * 3600  # as beyin_v3_dedupe/parallel/context_fill session files
+JEV_CACHE_MAX_AGE_SECONDS = 86400  # the cache_ttl cap in vesper.jev_client._validated
+SESSION_MARKER_MAX_AGE_SECONDS = 24 * 3600  # as vesper.dedupe/parallel/context_fill session files
 INCREMENTAL_VACUUM_PAGES = 1024
 COMPACT_HINT_BYTES = 64 * 1024 * 1024
 MARKS_KEY = 'event_retention_marks'
@@ -90,7 +90,7 @@ _FOLDER_TEMP = {
     'antigravity-sessions': re.compile(r'(?:[0-9a-f]{64}|key)\.json\.[0-9a-f]{32}\.tmp'),
     'antigravity-notices': re.compile(r'[0-9a-f]{64}\.json\.[0-9a-f]{32}\.tmp'),
     'correction-cues': re.compile(r'[a-z]+-[0-9a-f]{24}\.(?:json|optout)\.[0-9a-f]{32}\.tmp'),
-    # beyin_v3_sync.atomic stages every journal entry here; the replay reads only *.json.
+    # vesper.sync.atomic stages every journal entry here; the replay reads only *.json.
     'markdown-journal': re.compile(r'\.vesper-[a-z0-9_]{8}'),
 }
 
@@ -98,20 +98,20 @@ _FOLDER_TEMP = {
 # vesper.sync.atomic (".vesper-" + 8), a new or Windows note from vesper.note_metadata.staged_note
 # (".vesper-note-" + 8 + ".tmp"), the lint MOC writer, and the vault-root settings writers.
 # A replacement on POSIX stages in a private ".vesper-note-" + 8 folder that holds one
-# "[.]vesper-note-" + 8 + ".tmp" (or legacy "beyin-note-") file. A process killed before its rename leaves these behind.
+# "[.]vesper-note-" + 8 + ".tmp" file. A process killed before its rename leaves these behind.
 _VAULT_TEMP = re.compile(
     r'\.vesper-[a-z0-9_]{8}'
     r'|\.vesper-(?:note|moc)-[a-z0-9_]{8}\.tmp'
     r'|\.vesper-(?:preferences|daily-layout|person-template|projects|workspaces)-[a-z0-9_]{8}')
 _VAULT_STAGE_DIR = re.compile(r'\.vesper-note-[a-z0-9_]{8}')
-_VAULT_STAGE_FILE = re.compile(r'\.?(?:vesper|beyin)-note-[a-z0-9_]{8}\.tmp')
+_VAULT_STAGE_FILE = re.compile(r'\.?vesper-note-[a-z0-9_]{8}\.tmp')
 # Folders the engine writes whatever the index holds; the vault root holds its settings files.
 _VAULT_WRITTEN = ('', 'receipts', 'daily', 'knowledge')
 # A live write renames its stage within moments; only a dead process leaves one this old.
 VAULT_TEMP_MAX_AGE_SECONDS = 15 * 60
 VAULT_SWEEP_LOCK_SECONDS = 5
 # Per-conversation markers and deferred notices the hook and bridge write (#903); never key.json.
-# Each with its maximum age: correction cues stay for their 7-day window (beyin_v3_corrections).
+# Each with its maximum age: correction cues stay for their 7-day window (vesper.corrections).
 _SESSION_MARKERS = {
     'antigravity-sessions': (re.compile(r'[0-9a-f]{64}\.json'), SESSION_MARKER_MAX_AGE_SECONDS),
     'antigravity-notices': (re.compile(r'[0-9a-f]{64}\.json'), SESSION_MARKER_MAX_AGE_SECONDS),

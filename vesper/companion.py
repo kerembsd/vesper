@@ -14,7 +14,7 @@ import unicodedata
 from vesper.util import receipt_header
 from vesper.companion_meta import DEFAULT_DIRECTORY, FENCE, FOLD, FRONTMATTER, GLOBAL_RULE_SESSION_CAP, GLOBAL_RULE_SOFT_CAP, LIMITS, LIMIT_RANGE, MD_BREAK, MD_DEFINITION, MD_FENCE, MD_HEADING, MD_HTML, MD_HTML_ENDS, MD_ITEM, MD_QUOTE, MD_TAGS, NAMES, RULE, SCOPE_TAG, STARTERS, THREAD_CHECKPOINT_MARKER, _ACTIVE_THREADS, _CLOSED_THREADS, _LINE_START, _SCOPE_NAME, _between, _columns, _markdown_text, _visible, check_limits, companion_chars, count_rules, directory, enabled, fold, headings, read_limits, rule_scopes, scope_key, thread_section
 
-IDENTITY = {'Core.md', 'Soul.md'}
+IDENTITY = {'Core.md'}
 FLOORS = {'Rules.md': .4, 'Session.md': .15, 'Threads.md': .12, 'Core.md': .08}
 # Below this share, CLIP_MARKER leaves <=24 chars (a broken half-heading, #916); emit an explicit omission pointer instead.
 MIN_USABLE_EXCERPT = 50
@@ -66,9 +66,6 @@ def _initialize(vault, state):
     created = []
     for name, text in STARTERS.items():
         path = target / name
-        # A pre-existing Soul already carries identity; do not create a competing Core.
-        if name == 'Core.md' and (target / 'Soul.md').exists():
-            continue
         try:
             create_note(path, text, newline=None)
             created.append(name)
@@ -411,7 +408,7 @@ def _project_companion_dirs(vault, state=None):
                 if sensitive_source((resolved_entry / 'Threads.md').relative_to(vault).as_posix()):
                     continue
                 if any((entry / name).is_file() and not (entry / name).is_symlink()
-                       for name in ('Threads.md', 'Session.md', 'Core.md', 'Soul.md')):
+                       for name in ('Threads.md', 'Session.md', 'Core.md')):
                     dirs.append(entry)
     except Exception:
         pass
@@ -613,8 +610,8 @@ def sources_health(vault, state=None):
 
     A bare vault with no companion directory and no bootstrap marker reports
     status='absent' with no missing files so fresh vaults never false-alarm.
-    Once a companion directory exists (or was bootstrapped), Core.md/Soul.md
-    are treated as alternative identity files, matching context() semantics.
+    Once a companion directory exists (or was bootstrapped), Core.md is
+    checked as the identity file, matching context() semantics.
     """
     vault_resolved = Path(vault).resolve()
     if not enabled(vault_resolved):
@@ -637,7 +634,7 @@ def sources_health(vault, state=None):
             }
         target = boot
     rel = target.relative_to(vault_resolved).as_posix()
-    has_identity = any(_is_vault_regular_file(target / name, vault_resolved) for name in ('Core.md', 'Soul.md'))
+    has_identity = _is_vault_regular_file(target / 'Core.md', vault_resolved)
     identity_missing = not has_identity
     missing = (['Core.md'] if identity_missing else []) + [
         name for name in EXPECTED_SOURCES if not _is_vault_regular_file(target / name, vault_resolved)
@@ -870,51 +867,11 @@ def excerpt(name, text, project=None):
                 return head + '\n'.join(pointers) + '\n'
             return head
     if name == 'Rules.md':
-        return filter_scoped_rules(without_v2_window(text), active_project=project)
+        return filter_scoped_rules(text, active_project=project)
     return text
 
 
-# The V2 seed of Rules.md says its "first 60 lines" are injected. V3 shows the start and
-# end of the file within a character budget (#45), so that text sends the agent the wrong
-# model: rules were moved to the top "out of the 60-line window" (#177). The opening context
-# names the omission instead; the user's file is never changed.
-V2_WINDOW = re.compile(r'(?i)\bilk 60 sat[ıi]r')
-V2_WINDOW_NOTE = ('[V2 template note about "the first 60 lines" omitted: V3 shows the start and end of this '
-                  'file within a character budget; read source]')
-
-
-def _level(paragraph):
-    """Heading level of a one-line heading paragraph, else 0."""
-    match = re.fullmatch(r'(#{1,6}) [^\n]*\n?', paragraph)
-    return len(match[1]) if match else 0
-
-
-def without_v2_window(text):
-    # Normalize the opening's rule text before scope matching and counting items.
-    text = text.removeprefix('\ufeff')
-    pieces = re.split(r'(\n(?:[ \t]*\n)+)', text)
-    paragraphs, gaps = pieces[0::2], [''] + pieces[1::2]
-    drop = {i for i, item in enumerate(paragraphs)
-            if V2_WINDOW.search(item) and '**kural' not in item.casefold()}
-    if not drop:
-        return text
-    for i in sorted(drop):
-        # A section heading left with nothing under it (`## Nasıl büyür`) goes with its paragraph.
-        after = next((j for j in range(i + 1, len(paragraphs)) if j not in drop), None)
-        if i and _level(paragraphs[i - 1]) and (after is None or 0 < _level(paragraphs[after].split('\n', 1)[0]) <= _level(paragraphs[i - 1])):
-            drop.add(i - 1)
-    out, noted = '', False
-    for i, item in enumerate(paragraphs):
-        if i in drop:
-            if not noted:
-                out += gaps[i] + V2_WINDOW_NOTE
-                noted = True
-            continue
-        out += gaps[i] + item
-    return out.lstrip('\n') if not text.startswith('\n') else out
-
-
-# A rule and the story of why it exists share one list item in the V2 format
+# A rule and the story of why it exists share one list item
 # (`- **kural:** ... **neden:** ...`). When the rules do not fit their share of the opening,
 # the reasons go first so more rules arrive whole (#177); the rule sentences stay verbatim.
 # The blanks before the marker are taken from the start of their run only (`(?<![ \t])`): a
@@ -925,16 +882,16 @@ REASON = re.compile(r'(?:\n[ \t]*|(?<![ \t])[ \t]*)\*\*(?:neden|gerekçe|gerekce
 
 
 def without_reasons(text):
-    # REASON reads code as opaque (#924): a `**neden:**` quoted in inline code or in a fence is
+    # REASON reads code as opaque: a `**neden:**` quoted in inline code or in a fence is
     # no reason, and a reason runs past a fence instead of stopping inside it. So the drop never
-    # cuts a code span or a fence in two, and text that cannot hold code drops as in 3.18.0.
+    # cuts a code span or a fence in two.
     masked = _masked_code(text)
     out, last, count = [], 0, 0
     for match in REASON.finditer(masked):
         start, end = match.span()
         out.append(text[last:start])
-        # A pin written after the reason (`... **neden:** ... <!-- beyin:pin -->`) stays with
-        # its rule when the reason goes (#890); a marker the reason quotes as code does not.
+        # A pin written after the reason (`... **neden:** ... <!-- vesper:pin -->`) stays with
+        # its rule when the reason goes; a marker the reason quotes as code does not.
         found = _pin_match(text[start:end])
         if found:
             # Right after a fence's closing line the marker takes a line of its own: on that
@@ -1018,8 +975,7 @@ def rule_starts(text):
 
 
 LATEST_RULES = '<!-- vesper:rules-order=latest -->'
-_LEGACY_LATEST_RULES = '<!-- beyin:rules-order=latest -->'
-PINNED_RULE = re.compile(r'<!--\s*(?:vesper|beyin):pin\s*-->', re.I)
+PINNED_RULE = re.compile(r'<!--\s*vesper:pin\s*-->', re.I)
 ITEM_FENCE = re.compile(r'^[ \t]*(`{3,}|~{3,})(.*)$')
 INLINE_RUN = re.compile(r'`+')
 
@@ -1080,7 +1036,7 @@ def _item_lines(item):
 
 
 def _pin_match(item):
-    """First <!-- beyin:pin --> outside fenced blocks and inline code spans (#890)."""
+    """First <!-- vesper:pin --> outside fenced blocks and inline code spans."""
     if not PINNED_RULE.search(item):
         return None
     for line, fenced in _item_lines(item):
@@ -1118,7 +1074,7 @@ def _masked_code(text):
 
 
 def _is_pinned(item):
-    """A <!-- beyin:pin --> outside fenced code and inline code (#890): a marker quoted
+    """A <!-- vesper:pin --> outside fenced code and inline code: a marker quoted
     as an example does not pin the rule that carries it."""
     return _pin_match(item) is not None
 
@@ -1225,7 +1181,7 @@ def ends(text, budget, *, rules_report=None, repeated=None):
     The first marker is sized with the widest form the final one can take, so the
     final one, naming only what was really dropped, can never be longer and the
     result stays inside budget. Text with no list items keeps the character count.
-    Rules marked <!-- beyin:pin --> take up to half the room first (#890); a pinned
+    Rules marked <!-- vesper:pin --> take up to half the room first; a pinned
     rule from the omitted range is shown just before the marker (after it when only the
     prose before the first rule was left out).
     """
@@ -1239,7 +1195,7 @@ def ends(text, budget, *, rules_report=None, repeated=None):
         gap = max(gap, widest, key=len)
     keep = budget - len(gap)
     items = [text[rules[i]:rules[i + 1] if i + 1 < total else len(text)] for i in range(total)]
-    if total and (text.startswith(LATEST_RULES + '\n') or text.startswith(_LEGACY_LATEST_RULES + '\n')):
+    if total and text.startswith(LATEST_RULES + '\n'):
         if keep < 0:
             return CLIP_MARKER.strip()[:budget]
         pins = _pinned(items, keep, repeated)
@@ -1376,7 +1332,7 @@ def inert_labels(text):
     return _LABEL_LINE.sub(lambda match: match[1] + '(', text) if isinstance(text, str) else text
 
 
-# What retrieval appends where it cut a record (beyin_v3.CONTEXT_MARKER, unchanged since 3.x).
+# What retrieval appends where it cut a record (vesper.core_text.CONTEXT_MARKER).
 _RETRIEVAL_CUT = ' [truncated]'
 
 
@@ -1858,8 +1814,7 @@ def project_rule_record(store, rules_project, budget=200000):
                         if candidate.is_relative_to(store.vault_root.resolve()) and candidate.is_file() and not candidate.is_symlink():
                             p_rel = candidate.relative_to(store.vault_root.resolve()).parent.as_posix()
                             project_snapshot = store.source_snapshot(
-                                [p_name], source_directory=p_rel, budget_chars=budget,
-                                text_transform=lambda name, text: without_v2_window(text))
+                                [p_name], source_directory=p_rel, budget_chars=budget)
                             for record in project_snapshot['records']:
                                 if record['text'].strip():
                                     return record
@@ -1919,9 +1874,8 @@ def codex_identity_bytes(vault, state):
 
 def separate_identity(records, room, report):
     """Use only the verified snapshot. If it cannot fit whole, keep normal allocation."""
-    name = 'Core.md' if any(Path(r['source']).name == 'Core.md' for r in records) else 'Soul.md'
     for record in records:
-        if Path(record['source']).name == name:
+        if Path(record['source']).name == 'Core.md':
             block = f"\n[{record['source']}]\n{record['text']}"
             if record['text'].strip() and len(block.encode('utf-8')) <= room:
                 report['identity_block'] = block
@@ -1971,11 +1925,6 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
         records = separate_identity(records, identity_bytes, report)
     notice = ''
     missing = snapshot['missing_sources']
-    kept = {name for name in IDENTITY if target is not None and _is_file(target / name)}
-    if kept:
-        # Core.md and Soul.md are alternatives: setup creates Core.md, a V2 vault keeps Soul.md.
-        # Drop only the one the vault does not keep; a kept one that is excluded stays listed.
-        missing = [name for name in missing if name in kept or name not in IDENTITY]
     if missing:
         notice += 'Missing/unavailable companion sources: ' + ', '.join(missing) + '.\n'
     if snapshot['stale_excluded']:
@@ -2030,16 +1979,10 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
         return clip(header + notice + 'Read companion files: ' + ', '.join(r['source'] for r in records), budget)
     floors = dict(FLOORS)
     opened = {name for _, _, name in sections}
-    # A Codex identity moved to its own block still opens: Soul.md beside a separated Core.md
-    # stays the unfloored style note (#316), never Core.md's floor and reservation.
+    # A Codex identity moved to its own block still opens.
     opened |= {Path(r['source']).name for r in snapshot['records'] if not any(r is k for k in records)}
-    if 'Soul.md' in opened and 'Core.md' not in opened:
-        # The identity floor belongs to the identity that opens (#591): a V2 vault that keeps
-        # only Soul.md gives it Core.md's floor. Beside Core.md it stays a style note (#316).
-        floors['Soul.md'] = floors.pop('Core.md')
-    # Pinned identity items (#1239) join the protected core after the rules: only the
-    # identity that opens pins (#591, #316), within IDENTITY_PIN_SHARE of the budget.
-    pin_identity = 'Core.md' if 'Core.md' in opened else 'Soul.md' if 'Soul.md' in opened else None
+    # Pinned identity items join the protected core after the rules, within IDENTITY_PIN_SHARE.
+    pin_identity = 'Core.md' if 'Core.md' in opened else None
     pins = {}
     # Every pinned item of the opening identity, also when none fits the cap: the report
     # still counts them (a single item longer than the cap otherwise vanished silently).
@@ -2071,11 +2014,8 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
 
     brief = fixed + sum(core_need(body, name, False) for _, body, name in sections) > budget
     needs = [core_need(body, name, brief) for _, body, name in sections]
-    # The identity that opens (Core.md, or a V2 vault's lone Soul.md, #591) ranks right after the
-    # protected core and the short heads of the other sources: a fixed 80-character head left
-    # the rest of it to the knowledge map and the latest receipt (#1239). The cap keeps a long
-    # identity file from taking the floors' detail.
-    identity = 'Soul.md' if 'Soul.md' in opened and 'Core.md' not in opened else 'Core.md'
+    # Core.md ranks right after the protected core and the short heads of the other sources.
+    identity = 'Core.md'
 
     def identity_reserve(body):
         # The share is held in the client's own measure: Codex counts a CJK letter or an emoji
@@ -2443,7 +2383,7 @@ def opening_report(store, budget, receipt=''):
             if snapshot['stale_excluded']:
                 rules = {'stale': True}
     files = report.get('files') or {}
-    identity = 'Core.md' if 'Core.md' in files else ('Soul.md' if 'Soul.md' in files else None)
+    identity = 'Core.md' if 'Core.md' in files else None
     identity_entry = files.get(identity) if identity else None
     if not files:
         # Nothing was measured (no companion folder, more than one candidate folder, or no

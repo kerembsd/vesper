@@ -341,6 +341,16 @@ def _in_package_container(pinned: str) -> bool:
     return "packages" in parts and "localcache" in parts[parts.index("packages") + 1:]
 
 
+def _manifest_path(state: Path) -> Path:
+    new = state / "vesper-install.json"
+    legacy = state / "v3-install.json"
+    if new.is_file():
+        return new
+    if legacy.is_file():
+        return legacy
+    return new
+
+
 def _sibling_state_roots(pinned: Path) -> list:
     """Installed state roots for the same vault key on both sides of a package redirect.
 
@@ -373,7 +383,7 @@ def _sibling_state_roots(pinned: Path) -> list:
     found, identities = [], []
     for candidate in candidates:
         try:
-            if not (candidate / "v3-install.json").is_file():
+            if not _manifest_path(candidate).is_file():
                 continue
             # Inside the package the plain spelling is redirected into the container, so
             # both spellings reach one directory there. Count directories, not strings.
@@ -412,7 +422,7 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
     """
     windows = sys.platform == "win32" if windows is None else windows
     report = {"effective_state": str(state),
-              "installed_at_effective_state": (state / "v3-install.json").is_file(),
+              "installed_at_effective_state": _manifest_path(state).is_file(),
               "pin_status": "absent", "pinned_state": None, "pinned_resolves_here_to": None,
               "pinned_in_package_container": False, "pin_resolves_elsewhere": False,
               "installed_at_pinned_state": None, "sibling_state_roots": [], "warnings": []}
@@ -455,7 +465,7 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
     report.update({"pinned_state": pinned, "pinned_resolves_here_to": str(resolved),
                    "pinned_in_package_container": _in_package_container(pinned),
                    "pin_resolves_elsewhere": not same,
-                   "installed_at_pinned_state": (resolved / "v3-install.json").is_file()})
+                   "installed_at_pinned_state": _manifest_path(resolved).is_file()})
     if report["pinned_in_package_container"]:
         report["warnings"].append(
             "pinned_in_package_container: the pinned state root runs through an MSIX package "
@@ -469,7 +479,7 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
             "reach a different directory; run doctor inside and outside the package and compare.")
     if not report["installed_at_pinned_state"]:
         report["warnings"].append(
-            "pinned_state_empty: no v3-install.json under the pinned state root as this process "
+            "pinned_state_empty: no vesper-install.json under the pinned state root as this process "
             "reads it. Either the pin names a directory this process cannot see, or the state "
             "was moved without reinstalling with the new --state.")
     if os.path.normcase(str(resolved)) != os.path.normcase(str(state)):
@@ -772,7 +782,9 @@ DAMAGED_REPAIRS = {
     'hook-health.json': 'The next hook run rewrites this file; you may delete it from the state folder to clear it now.',
     'hook-error.json': 'The next successful hook run removes this file; you may delete it from the state folder to clear it now.',
     'receipt-gaps.json': 'The next vesper.py sync rewrites this file; you may delete it from the state folder.',
-    'v3-install.json': ('Install record is unreadable; restore it from a state backup or rerun install.py '
+    'vesper-install.json': ('Install record is unreadable; restore it from a state backup or rerun install.py '
+                            'with the same vault and state.'),
+    'v3-install.json': ('Legacy install record is unreadable; restore it from a state backup or rerun install.py '
                         'with the same vault and state.'),
     'memory.sqlite3': ('Local index is damaged and can be rebuilt from Markdown: move memory.sqlite3 in the state '
                        'folder aside as a backup, then run vesper.py sync and vesper.py sync --recover-views.'),
@@ -1246,7 +1258,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
     for name in HOOK_FILES:
         if name not in skipped:
             _local_hook_file(vault, vault / name)
-    _local_hook_file(state, state / "v3-install.json")
+    _local_hook_file(state, _manifest_path(state))
     paths_report = hook_paths(vault, state, limit=None)
     if paths_report.get("status") == "not_installed":
         return {
@@ -1437,7 +1449,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
         except (OSError, ValueError, UnicodeError):
             pass
 
-    manifest_path = state / "v3-install.json"
+    manifest_path = _manifest_path(state)
     if manifest_path.is_file() and (all_new_commands or reconciled_files):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
@@ -1488,7 +1500,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
                         (vault / name).write_bytes(data)
                     except OSError:
                         kept.append(name)
-                raise RuntimeError("v3-install.json could not be updated (" + str(exc) + "); " +
+                raise RuntimeError("vesper-install.json could not be updated (" + str(exc) + "); " +
                                    ("reconciled files left changed: " + ", ".join(kept) + "; fix the cause, then run "
                                     "vesper.py hook-reconcile --force" if kept else
                                     "nothing changed; fix the cause, then run vesper.py hook-reconcile again")) from exc
@@ -1897,7 +1909,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     settings.add_argument("--context-fill-repeat", type=int,
                           help="Repeat threshold in tokens for context-fill reminder (default 75000)")
     settings.add_argument("--secret-filter", choices=("on", "off"))
-    settings.add_argument("--daily-layout", choices=("flat", "v3", "off"),
+    settings.add_argument("--daily-layout", choices=("flat", "off"),
                           help="Vault-wide receipt views (default flat, off disables them); applied by the next sync")
     settings.add_argument("--person-template", choices=("seed", "off"),
                           help="seed: create templates/person.md on install; off (default): skip it (existing file kept)")
@@ -1940,7 +1952,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
                           help="Prevent re-injecting already delivered records within the same session (#363)")
     settings.add_argument("--context-share", choices=("top", "balanced"),
                           help="Default budget sharing for local context searches: top (default) or balanced (#975)")
-    compact = sub.add_parser("companion-compact", help="Move older Last-Session/Threads entries verbatim into a private archive; deletes nothing")
+    compact = sub.add_parser("companion-compact", help="Move older Session/Threads entries verbatim into a private archive; deletes nothing")
     compact.add_argument("--dry-run", action="store_true", help="Report what would move without writing")
     state_compact = sub.add_parser("state-compact", help="Drop event snapshots past retention and stale temp files "
                                    "from local state, then VACUUM the index; in the vault it removes only leftover staging "
@@ -2775,7 +2787,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['state_location'] = state_location(vault, state)
             except Exception as exc:  # a location report must never hide the rest of doctor
                 result['state_location'] = {'status': 'unavailable', 'error': type(exc).__name__, 'warnings': []}
-            manifest_data = doctor_state_json(state / 'v3-install.json', damaged) or {}
+            manifest_data = doctor_state_json(_manifest_path(state), damaged) or {}
             result['excluded_components'] = manifest_data.get('excluded_components', [])
             load_sync()
             import vesper.exclusions as exclusions
@@ -2854,7 +2866,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['companion_hygiene'] = companion.hygiene(vault, state, include_projects=True)
             except Exception as exc:  # a size report must never hide the rest of doctor
                 result['companion_hygiene'] = {'status': 'unavailable', 'error': type(exc).__name__}
-            try:  # information only (#964): missing expected companion files (Core.md/Soul.md etc.)
+            try:  # information only: missing expected companion files (Core.md etc.)
                 import vesper.companion as companion
                 result['companion_sources'] = companion.sources_health(vault, state)
             except Exception as exc:  # never hides the rest of doctor

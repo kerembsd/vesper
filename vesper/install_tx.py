@@ -1,7 +1,7 @@
 """Local atomic install and uninstall transactions for Vesper.
 
 Handles file-level staging, journaled apply, lock coordination with the SQLite index,
-and three-way JSON merge on uninstall without any remote update or V2 migration code.
+and three-way JSON merge on uninstall without any remote update or legacy migration code.
 """
 from contextlib import contextmanager
 import base64

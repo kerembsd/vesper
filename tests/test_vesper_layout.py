@@ -160,6 +160,82 @@ class VesperLayoutTest(unittest.TestCase):
         self.assertIn("Vesper", combined)
         self.assertNotIn("V3 command", combined)
 
+    def test_daily_layout_rejects_v3_and_accepts_flat_or_off(self) -> None:
+        from vesper.preferences import read_daily_layout, save_daily_layout
+
+        self._install()
+        with self.assertRaises(ValueError):
+            save_daily_layout(self.vault, "v3")
+        bad = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "preferences", "--daily-layout", "v3"],
+            cwd=self.vault,
+            env=self.env,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(save_daily_layout(self.vault, "off"), "off")
+        self.assertEqual(read_daily_layout(self.vault), "off")
+        self.assertEqual(save_daily_layout(self.vault, "flat"), "flat")
+        self.assertEqual(read_daily_layout(self.vault), "flat")
+
+    def test_fresh_install_uses_vesper_manifest_and_version(self) -> None:
+        self._install()
+        manifest_path = self.state / "vesper-install.json"
+        legacy_path = self.state / "v3-install.json"
+        self.assertTrue(manifest_path.is_file(), "expected vesper-install.json")
+        self.assertFalse(legacy_path.exists(), "did not expect v3-install.json on fresh install")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("version"), "1.0.0")
+
+    def test_legacy_manifest_migrates_atomically_on_reinstall(self) -> None:
+        self._install()
+        manifest_path = self.state / "vesper-install.json"
+        legacy_path = self.state / "v3-install.json"
+        manifest_path.rename(legacy_path)
+        self.assertFalse(manifest_path.exists())
+        self.assertTrue(legacy_path.is_file())
+
+        doc = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "doctor", "--json"],
+            cwd=self.vault,
+            env=self.env,
+        )
+        self.assertEqual(doc.returncode, 0, doc.stderr or doc.stdout)
+        doc_json = json.loads(doc.stdout)
+        self.assertTrue(doc_json["state_location"]["installed_at_effective_state"])
+
+        self._install()
+        self.assertTrue(manifest_path.is_file(), "expected migrated vesper-install.json")
+        self.assertFalse(legacy_path.exists(), "expected legacy v3-install.json to be removed after migration")
+
+        uninst = _run(
+            [sys.executable, "-B", str(INSTALL), "--vault", str(self.vault), "--state", str(self.state), "--uninstall"],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertEqual(uninst.returncode, 0, uninst.stderr or uninst.stdout)
+        self.assertFalse(manifest_path.exists())
+        self.assertFalse(legacy_path.exists())
+
+    def test_soul_md_removed_from_identity_but_user_file_preserved(self) -> None:
+        from vesper import companion, companion_meta
+
+        self.assertEqual(companion.IDENTITY, {"Core.md"})
+        self.assertNotIn("Soul.md", companion_meta.NAMES)
+
+        soul = self.vault / "memory" / "Soul.md"
+        soul.parent.mkdir(parents=True, exist_ok=True)
+        soul_text = "# Personal Soul Note\n\nKeep me untouched.\n"
+        soul.write_text(soul_text, encoding="utf-8")
+
+        self._install()
+        sync_res = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "sync"],
+            cwd=self.vault,
+            env=self.env,
+        )
+        self.assertEqual(sync_res.returncode, 0, sync_res.stderr or sync_res.stdout)
+        self.assertEqual(soul.read_text(encoding="utf-8"), soul_text)
+
 
 if __name__ == "__main__":
     unittest.main()

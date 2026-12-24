@@ -1,4 +1,4 @@
-"""Explicit optional advisor; local retrieval and source authority remain in V3."""
+"""Explicit optional advisor; local retrieval and source authority remain in Vesper."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json

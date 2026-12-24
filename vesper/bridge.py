@@ -314,14 +314,12 @@ def global_gemini_md_path(home=None):
 # The markers count only on a line of their own: an earlier release wrote project roots inside
 # the block, and a folder name may hold the literal end marker. Install, uninstall and doctor
 # share this one matcher, so a replacement never leaves a root behind that doctor calls current.
-GEMINI_BLOCK = re.compile(r"^<!-- vesper-(?:v3-)?bridge:start -->[ \t\r]*$.*?^<!-- vesper-(?:v3-)?bridge:end -->[ \t\r]*$",
+GEMINI_BLOCK = re.compile(r"^<!-- vesper-bridge:start -->[ \t\r]*$.*?^<!-- vesper-bridge:end -->[ \t\r]*$",
                           re.S | re.M)
 _GEMINI_SPAN = re.compile(r"(?:\r?\n)*" + GEMINI_BLOCK.pattern + r"(?:\r?\n)*", re.S | re.M)
-# Every earlier writer opened its block with this line before the vault path (3.12: "Vault konumu:").
-_GEMINI_LEGACY_LINE = re.compile(r"^Vault konumu(?: \(veri\))?:", re.M)
-# Left outside every complete block, a marker or the earlier vault line means an old install was cut
-# short (a root named with the end marker, installed twice): which lines are ours is unclear there.
-_GEMINI_STRAY = re.compile(r"^(?:<!-- vesper-(?:v3-)?bridge:(?:start|end) -->[ \t\r]*|Vault konumu \(veri\):.*)$", re.M)
+# Left outside every complete block, a marker means an install was cut short:
+# which lines are ours is unclear there.
+_GEMINI_STRAY = re.compile(r"^<!-- vesper-bridge:(?:start|end) -->[ \t\r]*$", re.M)
 
 
 def _read_gemini_md(path):
@@ -380,7 +378,7 @@ def gemini_md_content():
     """The user-level pointer Antigravity loads in every workspace: it names no path.
 
     The vault location and the bound project roots stay out of it (earlier releases wrote both).
-    The bridge decides the scope in code; its own hook messages carry the Beyin CLI, and local
+    The bridge decides the scope in code; its own hook messages carry the Vesper CLI, and local
     instructions (a vault's own hooks) and explicit user commands are left to stand."""
     return (
         "<!-- vesper-bridge:start -->\n"
@@ -397,21 +395,11 @@ def gemini_md_content():
     )
 
 
-def gemini_md_has_paths(home=None):
-    """Read only: GEMINI.md still holds a managed block written by an earlier release, which
-    named the vault path (and, later, the project roots)."""
-    try:
-        read = _read_gemini_md(global_gemini_md_path(home=home))
-    except (OSError, UnicodeError):
-        return False
-    return bool(read) and any(_GEMINI_LEGACY_LINE.search(m.group(0)) for m in GEMINI_BLOCK.finditer(read[1]))
-
-
 def gemini_md_unclear(home=None):
     """Read only: install and uninstall leave GEMINI.md alone and the user cleans it by hand.
 
-    True for a path that exists but is no regular file, and for a marker or an earlier vault line
-    outside every complete block (what belongs to the bridge is ambiguous there)."""
+    True for a path that exists but is no regular file, and for a stray marker outside every
+    complete block (what belongs to the bridge is ambiguous there)."""
     path = global_gemini_md_path(home=home)
     try:
         read = _read_gemini_md(path)
@@ -439,8 +427,6 @@ def antigravity_pointer(state, home=None, vault=None):
     leave the paths loaded everywhere), with the hook owner for the hint. None when clean."""
     if gemini_md_unclear(home=home):
         status = 'manual_cleanup'
-    elif gemini_md_has_paths(home=home):
-        status = 'legacy_paths'
     else:
         return None
     return {'status': status, 'owner': _antigravity_owner(state, home=home, vault=vault)}
@@ -754,10 +740,7 @@ def remove_gemini_md(home=None):
 
 def _state_in_vault(state, vault):
     """By file identity too: another letter case or Unicode form of the vault folder is the vault."""
-    try:
-        from vesper.managed import within
-    except ImportError:  # an older vesper.managed left beside this module by an interrupted update
-        return state.is_relative_to(vault)
+    from vesper.managed import within
     return within(state, vault)
 
 

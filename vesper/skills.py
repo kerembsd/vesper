@@ -227,7 +227,7 @@ class _TreeCache:
 # Harnesses load every folder under a skills root that holds a SKILL.md, dot-named or
 # not, so staging and reversible backups live in a sibling of the root (#157).
 BACKUP_DIR = '.skill-backups'
-PARKED = ('.vesper-backup-', '.vesper-skill-', '.v3-backup-', '.v3-skill-')
+PARKED = ('.vesper-backup-', '.vesper-skill-')
 
 
 def _plain_dir(path):
@@ -411,7 +411,7 @@ def _sync_skills(vault, state, mode, *, skill_import=None):
                     # External project skills are intentionally outside this
                     # vault's ownership. Never traverse, copy, or mirror them.
                     # Matching links and one-sided links remain usable by
-                    # their host without wedging the V3 source queue.
+                    # their host without wedging the Vesper source queue.
                     if (not any(exists and not outside for exists,outside in zip(present,external)) and
                             len({_real(p) for p,outside in zip(paths,external) if outside}) == 1):
                         result['unmanaged'].append(name)

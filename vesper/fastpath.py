@@ -293,7 +293,7 @@ def relevant(query):
 def jev_auto_context_enabled(state: Path | str) -> bool:
     """Fast zero-heavy-import check matching jev.auto_context's config gate.
 
-    Returns False without importing beyin.jev or beyin.secrets when jev.json is missing,
+    Returns False without importing vesper.jev or vesper.secrets when jev.json is missing,
     disabled (`mode == 'off'`), malformed, or does not enable the `auto_context` feature.
     """
     try:

@@ -4,8 +4,8 @@ The entry points live in the vault, a folder that other tools, synced devices an
 can write to. Python searches a script's own folder for every import, so a stray `msvcrt.py` or
 `json.py` there would run inside every hook and CLI call: the standard library itself tries names
 that the running OS or Python build does not provide (subprocess tries msvcrt on POSIX and fcntl
-on Windows). `protect` keeps the folder on sys.path, so sibling Beyin modules still import by name,
-but the folder then serves only `beyin_v3` and `beyin_v3_*` modules; every other name skips it.
+on Windows). `protect` keeps the folder on sys.path, so sibling Vesper modules still import by name,
+but the folder then serves only `vesper` and `vesper.*` modules; every other name skips it.
 
 An entry point first moves its folder to the end of sys.path, then imports this module and calls
 `protect`, before any other import. This module may therefore use only `sys` and `os`.
@@ -90,7 +90,7 @@ _path_hook.vesper_protected = _PROTECTED
 
 
 def protect(directory):
-    """Serve only Beyin modules from `directory` in this process; returns whether it applied."""
+    """Serve only Vesper modules from `directory` in this process; returns whether it applied."""
     key = _key(directory)
     if key is None:
         return False

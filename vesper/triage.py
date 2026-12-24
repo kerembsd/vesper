@@ -356,7 +356,7 @@ def _scan_allowed(path, vault, excluded, onerror=None, *, index_walk_skips=(), r
 def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path | None = None) -> dict:
     """Scan open tasks for inactivity.
 
-    Follows core sync invariant (beyin_v3.py:637-639: 'file mtime is not a date:
+    Follows core sync invariant (sync invariant: 'file mtime is not a date:
     synced vaults rewrite it'). Tasks without frontmatter date are listed as
     undated (age_days: None) rather than inventing an age from file mtime.
     Open tasks include active, waiting, and blocked tasks.
@@ -457,7 +457,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 live_lines = [line.strip() for line in _unfenced_thread_lines(body.splitlines())
                               if not re.match(r'^(?: {4}| {0,3}\t)', line)]
                 # Older notes use 'open' as a placeholder and put the actual status in the body.
-                # A V3 status such as 'active' or 'waiting' remains authoritative.
+                # A Vesper status such as 'active' or 'waiting' remains authoritative.
                 if status == 'open':
                     for line in live_lines:
                         m = re.match(r'(?i)^status:\s*(.+)', line)
@@ -477,7 +477,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                     title = Path(f).stem
 
                 # Date priority: frontmatter ONLY (sync immunity).
-                # Follow core invariant (beyin_v3.py:639): "file mtime is not a date: synced vaults rewrite it".
+                # Follow core invariant (sync invariant): "file mtime is not a date: synced vaults rewrite it".
                 errors_before_date = len(errors)
                 ts = _note_frontmatter_timestamp(
                     file_path,
@@ -731,13 +731,7 @@ def scan_stale_threads(vault: Path, now: float, stale_days: int = 14, state: Pat
 
 
 def scan_knowledge_digest(vault: Path, now: float, digest_days: int = 7, state: Path | None = None) -> dict:
-    try:
-        from vesper.projections import is_distillation_path_excluded
-    except ImportError:  # 3.25.1 projections during an interrupted update or rollback
-        def is_distillation_path_excluded(relative):
-            folded = relative.casefold()
-            return (folded.startswith('knowledge/v3/')
-                    or folded in ('knowledge/outcomes.md', 'knowledge/index.md', 'knowledge/log.md'))
+    from vesper.projections import is_distillation_path_excluded
     from vesper.compact import _frontmatter_end
 
     vault = Path(vault).resolve()

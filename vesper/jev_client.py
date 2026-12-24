@@ -58,7 +58,7 @@ FEATURES = ('context', 'review', 'answer', 'auto_context')
 GOOGLE_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions'
 # The default for new google setups; both measured models have a row (Google).
 GOOGLE_DEFAULTS = dict(model='gemini-decision-2')
-# scripts/beyin_v3.py mirrors this pattern for argument parsing (tests pin both).
+# vesper.py mirrors this pattern for argument parsing (tests pin both).
 GOOGLE_MODEL = re.compile(r'gemini-decision-[0-9]{1,3}(?:-[0-9a-z]{1,32})?')
 # OpenAI's Decisions API (POST /v1/decisions, gpt-6-luna) asks the same three kinds of question
 # under other names: noul is `predicate`, score is `score` with ordered `levels`, choice is `choice`
@@ -71,7 +71,7 @@ GOOGLE_MODEL = re.compile(r'gemini-decision-[0-9]{1,3}(?:-[0-9a-z]{1,32})?')
 # a release that predates it rejects the file after a rollback (advisor off).
 OPENAI_ENDPOINT = 'https://api.openai.com/v1/decisions'
 OPENAI_DEFAULTS = dict(model='gpt-6-luna')
-# The Luna family, with an optional dated snapshot (gpt-6-luna-2026-09-29). scripts/beyin_v3.py
+# The Luna family, with an optional dated snapshot (gpt-6-luna-2026-09-29). vesper.py
 # mirrors this pattern for argument parsing (tests pin both).
 OPENAI_MODEL = re.compile(r'gpt-[0-9]{1,2}(?:\.[0-9]{1,2})?-luna(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?')
 # Jev question type -> OpenAI question (and answer) type.
@@ -108,7 +108,7 @@ def openrouter_routing():
 OPENROUTER_MEASURED = 'typesafe/jev-1.14-20261014'
 # The alias follows TypeSafe's newest Jev; a pin names a version (typesafe/jev-1.13) or a dated
 # snapshot (typesafe/jev-1.14-20261014). Only the Jev family: thresholds mean nothing elsewhere.
-# scripts/beyin_v3.py mirrors this pattern for argument parsing (tests pin both).
+# vesper.py mirrors this pattern for argument parsing (tests pin both).
 OPENROUTER_MODEL = re.compile(r'~typesafe/jev-latest|typesafe/jev-[0-9]{1,3}\.[0-9]{1,3}(?:\.[0-9]{1,3})?(?:-[0-9]{8})?')
 
 

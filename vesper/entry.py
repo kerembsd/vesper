@@ -212,7 +212,7 @@ def safe_stream_text(text, stream=None):
 def print_human(text, stream=None, *, styled=False):
     """Write human output safely for stream encoding without raising UnicodeEncodeError.
 
-    When styled=True, text was rendered by beyin.formatters after sanitizing every untrusted field,
+    When styled=True, text was rendered by vesper.formatters after sanitizing every untrusted field,
     so trusted ANSI SGR codes are preserved while stream encoding compatibility is still enforced.
     """
     target = sys.stdout if stream is None else stream
@@ -606,7 +606,7 @@ def doctor_attention_count(result):
         count += 1
     if isinstance(result.get('global_bridge_paths'), dict) and result['global_bridge_paths'].get('status') == 'stale':
         count += 1
-    if isinstance(result.get('antigravity_pointer'), dict) and result['antigravity_pointer'].get('status') in ('legacy_paths', 'manual_cleanup'):
+    if isinstance(result.get('antigravity_pointer'), dict) and result['antigravity_pointer'].get('status') == 'manual_cleanup':
         count += 1
     count += len(result.get('managed', {}).get('changed_files', []))
     if result.get('skill_conflicts'):
@@ -758,9 +758,8 @@ def _client_doctor_issues(result):
                     add(row.get('harness'), 'stale global bridge path')
 
     pointer = result.get('antigravity_pointer')
-    if isinstance(pointer, dict) and pointer.get('status') in ('legacy_paths', 'manual_cleanup'):
-        add('antigravity', 'stale GEMINI.md block' if pointer['status'] == 'legacy_paths'
-            else 'GEMINI.md requires manual cleanup')
+    if isinstance(pointer, dict) and pointer.get('status') == 'manual_cleanup':
+        add('antigravity', 'GEMINI.md requires manual cleanup')
 
     return issues
 
@@ -950,13 +949,7 @@ def missing_companion_lines(report):
     missing = [name for name in (report.get('missing') or []) if isinstance(name, str) and name.strip()]
     if not missing:
         return []
-    identity_missing = bool(report.get('identity_missing'))
-    shown = []
-    for name in missing:
-        if name == 'Core.md' and identity_missing and 'Soul.md' not in missing:
-            shown.append('Core.md (or Soul.md)')
-        else:
-            shown.append(plain_text(name))
+    shown = [plain_text(name) for name in missing]
     directory = report.get('directory')
     where = ' (' + plain_text(directory) + ')' if directory else ''
     return ['Missing memory (companion) files' + where + ': ' + ', '.join(shown) +
@@ -991,8 +984,8 @@ def _doctor_actionable_lines(result, py_cmd):
     if isinstance(result.get('global_bridge_paths'), dict) and result['global_bridge_paths'].get('status') == 'stale':
         issues.append('Global bridge paths point to an old install → run bridge --install')
     pointer = result.get('antigravity_pointer') or {}
-    if pointer.get('status') in ('legacy_paths', 'manual_cleanup'):
-        issues.append('Legacy bridge block found in Antigravity GEMINI.md → details: --verbose')
+    if pointer.get('status') == 'manual_cleanup':
+        issues.append('Antigravity GEMINI.md requires manual cleanup → details: --verbose')
     for row in result.get('managed', {}).get('changed_files', []):
         reason = {'deleted': 'deleted', 'unreadable': 'unreadable'}.get(row.get('reason'), 'modified')
         issues.append(f"Managed file {reason}: {plain_text(row.get('path'))}")
@@ -1196,10 +1189,8 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
             lines.append('Note language: ' + plain_text(result['note_language']))
         if result.get('daily_layout') == 'off':
             lines.append('Daily layout: off (receipt views disabled)')
-        elif result.get('daily_layout') in ('flat', 'v3'):
-            layout = result['daily_layout']
-            lines.append('Daily layout: ' + layout + ' (' +
-                         ('daily/YYYY-MM-DD.md' if layout == 'flat' else 'daily/v3/YYYY-MM-DD.md') + ')')
+        elif result.get('daily_layout') == 'flat':
+            lines.append('Daily layout: flat (daily/YYYY-MM-DD.md)')
         if result.get('person_template') in ('seed', 'off'):
             lines.append('Person template: ' + ('auto (seed)' if result['person_template'] == 'seed' else 'off'))
         opening = (result.get('companion_context') or {}).get('context_chars')

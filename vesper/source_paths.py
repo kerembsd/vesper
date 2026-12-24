@@ -11,14 +11,14 @@ import re
 CLIENT_INSTRUCTION_FILES = frozenset({'agents.md', 'agents.override.md', 'claude.md', 'claude.local.md', 'gemini.md'})
 EXCLUDED_FILES = set(CLIENT_INSTRUCTION_FILES) | {'skill.md', 'hooks.md', 'config.md', 'settings.md', 'instructions.md', 'codex.md', 'setup.md', 'install.md'}
 EXCLUDED_DIRS = {'node_modules', 'receipts', '__pycache__'}
-# User-chosen directory names (<state>/index.json) are pruned on top of these; see beyin_v3_index.
+# User-chosen directory names (<state>/index.json) are pruned on top of these; see vesper.index.
 # Nothing else is skipped by name: "vendor" or "external" is also an ordinary notes folder.
 
 
 def scan_skips_dir(name, sensitive_excluded):
     """True when the sync scan never enters a directory of this name (`index.json` names come on top).
 
-    The caller passes `beyin_v3_hygiene.sensitive_excluded`; the scan passes its own module name for it.
+    The caller passes `vesper.hygiene.sensitive_excluded`; the scan passes its own module name for it.
     """
     return name.startswith('.') or name.casefold() in EXCLUDED_DIRS or sensitive_excluded(name)
 
