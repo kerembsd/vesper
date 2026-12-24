@@ -478,7 +478,7 @@ def _valid(entry, text):
 # and the later active verb, devir and hyphenated name rules left the 3.12 probe alone.
 _PROBE = ("Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude"
           " çalışıyor devri claude-mem ayrıldım bıraktık soruyorduk")
-_PARAMS = [BLOCK_TARGET, BLOCK_OVERLAP, "v2-bodydf", hashlib.sha256(" ".join(sorted(_passage_tokens(_PROBE + " D-68"))).encode()).hexdigest()[:16]]
+_PARAMS = [BLOCK_TARGET, BLOCK_OVERLAP, "vesper-1-bodydf", hashlib.sha256(" ".join(sorted(_passage_tokens(_PROBE + " D-68"))).encode()).hexdigest()[:16]]
 
 
 def _read_cache(path):

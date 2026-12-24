@@ -6,7 +6,6 @@ vesper.core_text and are re-exported here for backwards compatibility.
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 import hashlib
-import heapq
 import json
 import math
 import os
@@ -19,7 +18,7 @@ import time
 import unicodedata
 
 from vesper.core_text import *
-from vesper.core_text import _ATTACHED_CASE, _BOOKKEEPING, _COMPOUND, _COVERAGE_FILLERS, _COVERAGE_WORD_MAX, _CountCache, _DEFAULTS, _H1_HEADING, _HYPHEN, _KASA_WORD, _LOOKUP_WORDS, _MARKDOWN_LINK, _MODULE_DIR, _NAMED_DAY, _NAME_SEPARATORS, _PRONOUN_ROOTS, _SENSITIVE_FOLD, _SHORT_ROOT_SUFFIXES, _SNIPPET_TOKEN, _STATUS_FOLD, _STOCK_RULE_HEADING, _STOCK_RULE_TITLE_TERMS, _STRICT_FILLER_SURFACES, _SUFFIXES, _SUFFIXES_BY_LAST, _TAG_LINE, _VOICELESS, _VOWELS, _VOWEL_LOSS, _VOWEL_LOSS_AFTER, _WEB_LINK, _WHOLE_WORDS, _WIKI_LINK, _WORD_END, _allowed_statuses, _attaches, _check_deadline, _check_record_depth, _clip_to, _clipped_size, _compound_spans, _compounds, _context_budget, _context_deadline, _counts_version, _cyclic_supersedes, _delivered_text, _delivered_typo_corrections, _delivery_view, _detail_terms, _dictation_aliases, _dictionary_expansion, _dominant_top_score, _explicit_query_tokens, _fold, _fold_privacy_token, _fold_query_roots, _guess_weights, _harmonizes, _in_package_container, _interleave_rankings, _is_absolute_cross_platform, _is_closed_task, _is_privacy_truthy, _is_task, _json, _link_fold, _link_keys, _link_topic, _link_weight, _list_snippet, _list_title, _locate_matching_passage, _marker, _name_candidates, _name_expansion, _name_match_score, _named_day_hits, _naming_lines, _particle_stripped_tokens, _path_redirected, _plain_link, _privacy_alias_match, _privacy_tag_match, _query_compounds, _query_roots, _receipt_lf, _receipt_same_summary, _rejected_inference, _rejection_kind, _resolve_state_path, _scope_entry_label, _scope_folder_exists, _scope_key, _scope_path, _scope_warning, _settings_bytes, _short_root, _skipped_scope_targets, _specific_names, _spelling_key, _status_allowed, _status_value, _status_word, _stem, _strict_query_tokens, _strict_terms, _supersedes_key, _supersedes_matches, _term_dictionary, _token_counts, _tokens, _trust_denied, _trust_items, _trust_variant, _trusted_record, _untrusted, _untrusted_canonical, _web_clipper_card, _within_edits
+from vesper.core_text import _ATTACHED_CASE, _BOOKKEEPING, _COMPOUND, _COVERAGE_FILLERS, _COVERAGE_WORD_MAX, _CountCache, _DEFAULTS, _H1_HEADING, _HYPHEN, _KASA_WORD, _LOOKUP_WORDS, _MARKDOWN_LINK, _MODULE_DIR, _NAMED_DAY, _NAME_SEPARATORS, _PRONOUN_ROOTS, _SENSITIVE_FOLD, _SHORT_ROOT_SUFFIXES, _SNIPPET_TOKEN, _STATUS_FOLD, _STOCK_RULE_HEADING, _STOCK_RULE_TITLE_TERMS, _STRICT_FILLER_SURFACES, _SUFFIXES, _SUFFIXES_BY_LAST, _TAG_LINE, _VOICELESS, _VOWELS, _VOWEL_LOSS, _VOWEL_LOSS_AFTER, _WEB_LINK, _WHOLE_WORDS, _WIKI_LINK, _WORD_END, _allowed_statuses, _attaches, _check_deadline, _check_record_depth, _clip_to, _clipped_size, _compound_spans, _compounds, _context_budget, _context_deadline, _counts_version, _cyclic_supersedes, _delivered_text, _delivered_typo_corrections, _delivery_view, _detail_terms, _dictation_aliases, _dictionary_expansion, _dominant_top_score, _explicit_query_tokens, _fold, _fold_privacy_token, _fold_query_roots, _guess_weights, _harmonizes, _in_package_container, _interleave_rankings, _is_absolute_cross_platform, _is_closed_task, _is_privacy_truthy, _is_task, _json, _link_fold, _link_keys, _link_topic, _link_weight, _list_snippet, _list_title, _locate_matching_passage, _marker, _name_candidates, _name_expansion, _name_match_score, _named_day_hits, _naming_lines, _particle_stripped_tokens, _path_redirected, _plain_link, _privacy_alias_match, _privacy_tag_match, _query_compounds, _query_roots, _receipt_lf, _receipt_same_summary, _rejected_inference, _rejection_kind, _resolve_state_path, _scope_entry_label, _scope_folder_exists, _scope_key, _scope_path, _scope_warning, _settings_bytes, _short_root, _skipped_scope_targets, _specific_names, _spelling_key, _status_allowed, _status_value, _status_word, _stem, _strict_query_tokens, _strict_terms, _supersedes_key, _supersedes_matches, _term_dictionary, _token_counts, _tokens, _trust_denied, _trust_items, _trust_variant, _trusted_record, _untrusted, _untrusted_canonical, _imported_clip_note, _within_edits
 
 class MemoryStore:
     def __init__(self, state_dir, vault_root, read_only=False, busy_timeout=10):
@@ -1288,14 +1287,3 @@ def shared_context(store, harness, query, **kwargs):
     if harness not in HARNESSES:
         raise ValueError("unsupported harness")
     return store.retrieve(query, **kwargs)
-def codex_context(store, query, **kwargs):
-    return shared_context(store, "codex", query, **kwargs)
-def claude_context(store, query, **kwargs):
-    return shared_context(store, "claude", query, **kwargs)
-def optional_provider(enabled=False, factory=None):
-    """No provider code is imported or called unless explicitly enabled."""
-    if not enabled:
-        return None
-    if factory is None or not callable(factory):
-        raise ValueError("explicit provider factory required")
-    return factory()

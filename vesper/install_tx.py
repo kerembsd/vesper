@@ -126,7 +126,7 @@ def locked(vault, state):
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     connections = []
     try:
-        for path in (state / 'update-lock.sqlite3', state / 'memory.sqlite3'):
+        for path in (state / 'install-lock.sqlite3', state / 'memory.sqlite3'):
             if path.name == 'memory.sqlite3':
                 if not path.is_file():
                     continue
@@ -274,7 +274,7 @@ def _planned_mode(new_mode, old_mode):
 
 
 def previous_release(vault, state, installed, target):
-    path = Path(state) / 'last-update.json'
+    path = Path(state) / 'last-install.json'
     if installed != target or not path.exists():
         return None
     record = json.loads(path.read_bytes())
@@ -345,14 +345,14 @@ def _apply(vault, state, journal):
     if journal['direction'] == 'update':
         if previous is not None:
             finalized_bytes = jbytes(_reinstall_backup(previous, journal))
-        atomic(state / 'last-update.json', finalized_bytes if finalized_bytes is not None else jbytes(journal))
+        atomic(state / 'last-install.json', finalized_bytes if finalized_bytes is not None else jbytes(journal))
     elif journal.get('source') != 'pending':
-        (state / 'last-update.json').unlink(missing_ok=True)
-    (state / 'update-journal.json').unlink(missing_ok=True)
+        (state / 'last-install.json').unlink(missing_ok=True)
+    (state / 'install-journal.json').unlink(missing_ok=True)
 
 
 def _recover_locked(vault, state):
-    path = state / 'update-journal.json'
+    path = state / 'install-journal.json'
     if not path.exists():
         return {'status': 'noop', 'version': current_version(vault)}
     journal = json.loads(path.read_text(encoding='utf-8'))

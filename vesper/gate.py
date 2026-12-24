@@ -1,7 +1,7 @@
 """Gate: link a project folder to this vault from inside it, once, with a local confirmation.
 
 The project stays where it is, in its own git; Vesper writes nothing into it. A link is one entry in
-a machine-local registry beside this vault's state (<state>/kapi.json). The global bridge reads its
+a machine-local registry beside this vault's state (<state>/gate-links.json). The global bridge reads its
 project roots from there as well as from its command line, so linking or unlinking never rewrites
 client settings. `gate setup` is the one-time step that puts the bridge in the clients and a small
 `vesper-link` skill beside them, so "use my memory here" works in any folder.
@@ -25,9 +25,9 @@ import re
 import secrets
 import stat
 import unicodedata
-from vesper.gate_links import HARNESSES, KapiError, NAME_LIMIT, RECORD, REGISTRY, SCHEMA, SUMMARY_CHARS, _ID, _I_FOLD, _VOLUME_CACHE, _ancestors, _clean_link, _darwin_volume_uuid, _has_git, _key, _name, _name_key, _nfc, _other_installed_vault, _read_record, _read_registry, _real, _same_identity, _same_place, _valid_fs_id, _vault_owned, _windows_stable_ids, fs_id, linked_root, match, read_links
+from vesper.gate_links import HARNESSES, GateError, NAME_LIMIT, RECORD, REGISTRY, SCHEMA, _ID, _I_FOLD, _VOLUME_CACHE, _ancestors, _clean_link, _darwin_volume_uuid, _has_git, _key, _name, _name_key, _nfc, _other_installed_vault, _read_record, _read_registry, _real, _same_identity, _same_place, _valid_fs_id, _vault_owned, _windows_stable_ids, fs_id, linked_root, match, read_links
 
-LOCK = 'kapi.lock'
+LOCK = 'gate.lock'
 # The project block a linked folder may receive: the window previews it with this same cap.
 SKILL = 'vesper-link'
 SKILL_MARKER = '<!-- vesper-gate: written by vesper.py gate setup, removed by vesper.py gate remove -->'
@@ -132,7 +132,7 @@ class _Lock:
             except OSError:
                 if time.monotonic() > deadline:
                     self.handle.close()
-                    raise KapiError('busy', 'Gate registry is locked by another process; try again shortly.')
+                    raise GateError('busy', 'Gate registry is locked by another process; try again shortly.')
                 time.sleep(0.02)
 
     def __exit__(self, *exc):
@@ -167,7 +167,7 @@ def owner_guard(vault, state):
     for name in (REGISTRY, RECORD):
         other = _stored_vault(state, name)
         if _other_installed_vault(other, Path(_real(vault))):
-            raise KapiError('other_vault', 'This state folder\'s gate registry belongs to another vault: ' + other +
+            raise GateError('other_vault', 'This state folder\'s gate registry belongs to another vault: ' + other +
                             '. If you copied the vault, install the copy with install.py and its own state folder.')
 
 
@@ -178,9 +178,9 @@ def _change_links(state, change, vault=None):
             owner_guard(vault, state)
         links, problem = _read_registry(state)
         if problem == 'too_new':
-            raise KapiError('too_new', 'Gate registry is from a newer Vesper version; update the vault first.')
+            raise GateError('too_new', 'Gate registry is from a newer Vesper version; update the vault first.')
         if problem == 'unreadable':
-            raise KapiError('unreadable', 'Could not read gate registry: ' + os.path.join(os.fspath(state), REGISTRY))
+            raise GateError('unreadable', 'Could not read gate registry: ' + os.path.join(os.fspath(state), REGISTRY))
         updated, value = change(links)
         if updated == links:
             return value
@@ -207,12 +207,12 @@ def folder_context(vault, state, target=None):
     owner_guard(vault, state)
     links, problem = _read_registry(state, vault)
     if problem:
-        raise KapiError(problem, 'Gate registry unreadable. Check it with vesper.py status.')
+        raise GateError(problem, 'Gate registry unreadable. Check it with vesper.py status.')
     if not os.path.isdir(folder):
-        raise KapiError('missing', 'Folder not found: ' + folder)
+        raise GateError('missing', 'Folder not found: ' + folder)
     chosen = linked_root([folder], vault, links)
     if chosen is None:
-        raise KapiError('not_linked', 'No valid gate link for this folder. Check it with vesper.py status.')
+        raise GateError('not_linked', 'No valid gate link for this folder. Check it with vesper.py status.')
     import vesper.bridge as bridge
     enabled = chosen['summary'] and bridge.read_project_context(state)
     block = bridge.project_block(vault, state, chosen) if enabled else ''
@@ -312,7 +312,7 @@ def ask_window(body, title=WINDOW_TITLE):
         return 'unavailable'
 
 
-# --- bagla / ayir / durum ------------------------------------------------------------------
+# --- link / unlink / status ----------------------------------------------------------------
 
 def command_hint(vault, *arguments):
     """A pasteable command for the native shell (PowerShell on Windows)."""
@@ -353,7 +353,7 @@ def _state_writable(state):
         os.makedirs(os.fspath(state), exist_ok=True)
         with open(os.path.join(os.fspath(state), LOCK), 'a+b'):
             pass
-        probe = tempfile.NamedTemporaryFile(dir=os.fspath(state), prefix='.kapi-yazma-', delete=True)
+        probe = tempfile.NamedTemporaryFile(dir=os.fspath(state), prefix='.gate-write-', delete=True)
         probe.close()
         return True
     except OSError:
@@ -397,11 +397,11 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
 
     The grant saved is exactly what the window showed: this folder object, this name, a new id
     (history of an earlier project at this path is not inherited), and the project block only if
-    the window included it. Links never nest, so `ayir` always ends what it names."""
+    the window included it. Links never nest, so `unlink` always ends what it names."""
     vault, state = Path(vault), Path(state)
     folder = _real(target if target is not None else os.getcwd())
     if not os.path.isdir(folder):
-        raise KapiError('missing', 'Folder not found: ' + folder)
+        raise GateError('missing', 'Folder not found: ' + folder)
     root = _project_root(folder)
     if root != folder and _refusal(root, vault, state):
         from vesper.bridge_paths import refused_root
@@ -411,16 +411,16 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
             # A checkout that holds the vault or the state (a home dotfiles repo tracking the vault
             # included), or sits inside a vault, is refused as a whole: linking a subfolder would
             # still put Vesper's writes into that repository.
-            raise KapiError('refused', _refusal(root, vault, state))
+            raise GateError('refused', _refusal(root, vault, state))
         root = folder  # only a checkout as wide as home or a disk (a dotfiles repo) falls back
     reason = _refusal(root, vault, state)
     if reason:
-        raise KapiError('refused', reason)
+        raise GateError('refused', reason)
     identity = fs_id(root)
     owner_guard(vault, state)
     links, problem = _read_registry(state)
     if problem:
-        raise KapiError(problem, 'Gate registry is unreadable or from a newer version: ' + str(state / REGISTRY))
+        raise GateError(problem, 'Gate registry is unreadable or from a newer version: ' + str(state / REGISTRY))
     for existing in links:
         if _same_place(existing['root'], root) and _same_identity(root, existing, identity):
             return {'status': 'already', 'root': root, 'project': existing['project']}
@@ -428,13 +428,13 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
         if _same_place(other['root'], root):
             continue
         if _covers(other['root'], root):
-            raise KapiError('nested', 'This folder is already inside linked project "' + other['project'] + '" (' +
+            raise GateError('nested', 'This folder is already inside linked project "' + other['project'] + '" (' +
                             other['root'] + '); its subfolders belong to that project.')
         if _covers(root, other['root']):
-            raise KapiError('nested', 'This folder already contains a linked folder: "' + other['project'] + '" (' +
+            raise GateError('nested', 'This folder already contains a linked folder: "' + other['project'] + '" (' +
                             other['root'] + '). Unlink it first or use it directly.')
     if not _state_writable(state):
-        raise KapiError('unavailable', 'Vesper cannot write to its state directory from this session (possible sandbox). '
+        raise GateError('unavailable', 'Vesper cannot write to its state directory from this session (possible sandbox). '
                         'Run in your own terminal:\n  ' + command_hint(vault, 'link', folder))
     import vesper.bridge as bridge
     taken = {_name_key(other['project']) for other in links if not _same_place(other['root'], root)}
@@ -454,7 +454,7 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
         notes.append('This path was previously linked to another folder; that link will be replaced with this folder.')
     answer = confirm(window_text(vault, state, candidate, notes))
     if answer == 'unavailable':
-        raise KapiError('unavailable', 'Could not open confirmation dialog (agent sandbox, remote session, or tkinter missing). '
+        raise GateError('unavailable', 'Could not open confirmation dialog (agent sandbox, remote session, or tkinter missing). '
                         'Run in your own terminal:\n  ' + command_hint(vault, 'link', folder))
     if answer != 'yes':
         return {'status': 'declined', 'root': root, 'project': project}
@@ -462,14 +462,14 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
 
     def change(current):
         if not _same_identity(root, candidate, fs_id(root)):
-            raise KapiError('changed', 'Folder changed while the dialog was open; nothing was saved. Try again.')
+            raise GateError('changed', 'Folder changed while the dialog was open; nothing was saved. Try again.')
         here = sorted(other['id'] for other in current if _same_place(other['root'], root))
         kept = [other for other in current if not _same_place(other['root'], root)]
         # What the window replaced must still be what is there: another window may have linked this
         # folder meanwhile, and its grant must not be overwritten silently.
         if here != seen or any(_name_key(other['project']) == _name_key(project) or _covers(other['root'], root) or
                                _covers(root, other['root']) for other in kept):
-            raise KapiError('changed', 'Registry changed while the dialog was open; nothing was saved. Try again.')
+            raise GateError('changed', 'Registry changed while the dialog was open; nothing was saved. Try again.')
         entry = dict(candidate, linked_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         return kept + [entry], entry
     entry = _change_links(state, change, vault)
@@ -563,7 +563,7 @@ def _runs_this_vault(info, vault):
 
 def status(vault, state, target=None, everything=False):
     """Read only: this folder and which clients run the bridge for this vault; every link with its
-    path only when asked (`durum --hepsi`, for the owner; the project-facing skill does not)."""
+    path only when asked (`status --all`, for the owner; the project-facing skill does not)."""
     import vesper.bridge as bridge
     record = _read_record(state)
     links, problem = _read_registry(state, vault)
@@ -605,7 +605,7 @@ def status(vault, state, target=None, everything=False):
             'clients': clients, 'skills': sorted(record.get('skills', {})), 'delivery': 'unknown'}
 
 
-# --- kapi kur / kaldir -------------------------------------------------------------------
+# --- gate setup / remove -------------------------------------------------------------------
 
 def _config_home(harness):
     home = Path.home()
@@ -683,7 +683,7 @@ def install(vault, state, harnesses=None):
     vault, state = Path(_real(vault)), Path(state)
     chosen = list(dict.fromkeys(harnesses or [h for h in HARNESSES if _config_home(h).is_dir()]))
     if not chosen:
-        raise KapiError('no_client', 'No supported client found (Claude Code, Codex, Antigravity). '
+        raise GateError('no_client', 'No supported client found (Claude Code, Codex, Antigravity). '
                         'Select one explicitly.')
     results = []
     with _Lock(state):
@@ -710,7 +710,7 @@ def install(vault, state, harnesses=None):
                     record['hooks'][harness] = here
                     _write_record(state, record)
                 try:
-                    bridge.install_bridge(vault, state, harness, [], kapi=True)
+                    bridge.install_bridge(vault, state, harness, [], gate=True)
                 except (OSError, ValueError) as exc:
                     row['hooks'], row['error'] = 'error', str(exc)[:200]
                     continue
@@ -722,7 +722,7 @@ def install(vault, state, harnesses=None):
                     continue
                 if harness in record['hooks'] and not info['roots']:
                     try:  # its own Kapı hooks are rewritten: a moved vault or another Python
-                        bridge.install_bridge(vault, state, harness, [], kapi=True)
+                        bridge.install_bridge(vault, state, harness, [], gate=True)
                     except (OSError, ValueError) as exc:
                         row['hooks'], row['error'] = 'error', str(exc)[:200]
                         continue
@@ -783,14 +783,14 @@ def uninstall(state, vault=None):
         record = _read_record(state)
         links, problem = _read_registry(state)
         if problem:
-            raise KapiError(problem, 'Gate registry is unreadable or from a newer version: ' + str(Path(state) / REGISTRY))
+            raise GateError(problem, 'Gate registry is unreadable or from a newer version: ' + str(Path(state) / REGISTRY))
         hooks = record.get('hooks', {})
         profiles = record.get('profiles', {})
         pending_hooks, pending_profiles, pending_skills = {}, {}, {}
         active_skills = {str(skill_path(h)): h for h in HARNESSES}
         for harness, written in profiles.items():
             if str(bridge.global_hook_path(harness)) != written:
-                # kur ran with another CLAUDE_CONFIG_DIR / CODEX_HOME / XDG_CONFIG_HOME: never guess.
+                # setup ran with another CLAUDE_CONFIG_DIR / CODEX_HOME / XDG_CONFIG_HOME: never guess.
                 results['kept'].append({'harness': harness, 'reason': 'other_config', 'file': written})
                 pending_profiles[harness] = written
                 active_skills.pop(str(skill_path(harness)), None)
@@ -853,18 +853,18 @@ def uninstall(state, vault=None):
 
 def _lines(command, result):
     status_ = result.get('status')
-    if command in ('context', 'baglam'):
+    if command == 'context':
         detail = {'disabled': 'Session summary sharing is disabled for this link.',
                   'empty': 'No session summary available for this link.'}
         return ['Project: ' + result['project'], result['context'] or detail[status_]]
-    if command in ('link', 'bagla'):
+    if command == 'link':
         if status_ == 'linked':
             return ['Linked: ' + result['root'], 'Project name in Vesper: ' + result['project'],
                     'Open a new session in this folder to activate Vesper. To undo: vesper.py unlink']
         if status_ == 'already':
             return ['Already linked (project: ' + result['project'] + ').']
         return ['Cancelled; nothing changed.']
-    if command in ('unlink', 'ayir'):
+    if command == 'unlink':
         if status_ == 'unlinked':
             lines = ['Gate link removed: ' + result['root'] + ' (project: ' + result['project'] + '). '
                      'Records already written to Vesper remain intact.']
@@ -872,7 +872,7 @@ def _lines(command, result):
             lines = ['No gate link for this folder; nothing changed.']
         lines.extend(_coverage_lines(result))
         return lines
-    if command in ('status', 'durum'):
+    if command == 'status':
         words = {'ok': 'present', 'missing': 'missing folder', 'changed': 'different folder at this path; re-link'}
         if result['links']:
             lines = ['Linked folders (' + str(len(result['links'])) + '):']
@@ -906,7 +906,7 @@ def _lines(command, result):
         if result['status'] == 'other_vault':
             lines.append('Gate registry belongs to another vault. Install this copy with its own state folder.')
         return lines
-    if command in ('setup', 'kur'):
+    if command == 'setup':
         words = {'installed': 'hooks installed', 'kept': 'hooks already belong to this vault',
                  'other': 'another vault\'s bridge is installed, untouched', 'unidentified': 'unrecognized bridge, untouched',
                  'mixed': 'mixed bridge config, untouched', 'unreadable': 'settings file unreadable, untouched',
@@ -928,7 +928,7 @@ def _lines(command, result):
         if any(row.get('skill') in ('written', 'kept') for row in result['clients']):
             lines.append('Restart clients where the skill was installed. In a project folder, say "use my memory here".')
         return lines
-    if command in ('remove', 'kaldir'):
+    if command == 'remove':
         heading = 'Gate partially removed: ' if result['status'] == 'partial' else 'Gate removed: '
         lines = [heading + str(len(result['hooks'])) + ' client hook(s), ' +
                  str(len(result['skills'])) + ' skill file(s), ' + str(result['links']) + ' linked folder(s).']
@@ -969,22 +969,22 @@ def _print(text, stream):
 def main(argv, vault, state, as_json=False):
     parser = argparse.ArgumentParser(prog='vesper.py', description='Gate: link a project folder to Vesper')
     sub = parser.add_subparsers(dest='command', required=True)
-    add = sub.add_parser('link', aliases=['bagla'], help='Link this folder (or its enclosing git repo) with confirmation')
+    add = sub.add_parser('link', help='Link this folder (or its enclosing git repo) with confirmation')
     add.add_argument('folder', nargs='?', help='Folder to link (default: current directory)')
-    add.add_argument('--name', '--ad', dest='name', help='Project name in Vesper (default: folder name)')
-    remove = sub.add_parser('unlink', aliases=['ayir'], help='Remove the link for this folder')
+    add.add_argument('--name', dest='name', help='Project name in Vesper (default: folder name)')
+    remove = sub.add_parser('unlink', help='Remove the link for this folder')
     remove.add_argument('folder', nargs='?')
-    show = sub.add_parser('status', aliases=['durum'], help='Show status for this folder and clients; --all lists all links')
+    show = sub.add_parser('status', help='Show status for this folder and clients; --all lists all links')
     show.add_argument('folder', nargs='?')
-    show.add_argument('--all', '--hepsi', dest='all', action='store_true', help='List all linked folders with paths')
-    gate_cmd = sub.add_parser('gate', aliases=['kapi'], help='Gate setup: setup, remove, or context')
+    show.add_argument('--all', dest='all', action='store_true', help='List all linked folders with paths')
+    gate_cmd = sub.add_parser('gate', help='Gate setup: setup, remove, or context')
     actions = gate_cmd.add_subparsers(dest='action', required=True)
-    context = actions.add_parser('context', aliases=['baglam'], help='Show approved latest project summary for a folder')
+    context = actions.add_parser('context', help='Show approved latest project summary for a folder')
     context.add_argument('folder', nargs='?', help='Project or subfolder (default: current directory)')
-    setup = actions.add_parser('setup', aliases=['kur'], help='Install bridge hooks and vesper-link skill in clients')
-    setup.add_argument('--client', '--istemci', dest='client', action='append', choices=HARNESSES,
+    setup = actions.add_parser('setup', help='Install bridge hooks and vesper-link skill in clients')
+    setup.add_argument('--client', dest='client', action='append', choices=HARNESSES,
                        help='Only this client (repeatable)')
-    teardown = actions.add_parser('remove', aliases=['kaldir'], help='Remove hooks, skills, and links created by setup')
+    teardown = actions.add_parser('remove', help='Remove hooks, skills, and links created by setup')
     for each in (add, remove, show, context, setup, teardown):
         each.add_argument('--json', action='store_true', help=argparse.SUPPRESS)
     try:
@@ -992,11 +992,7 @@ def main(argv, vault, state, as_json=False):
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     as_json = as_json or args.json
-    raw_cmd = args.action if args.command in ('gate', 'kapi') else args.command
-    command = {
-        'bagla': 'link', 'ayir': 'unlink', 'durum': 'status',
-        'baglam': 'context', 'kur': 'setup', 'kaldir': 'remove',
-    }.get(raw_cmd, raw_cmd)
+    command = args.action if args.command == 'gate' else args.command
     try:
         if command == 'link':
             result = link(vault, state, args.folder, args.name)
@@ -1010,7 +1006,7 @@ def main(argv, vault, state, as_json=False):
             result = install(vault, state, args.client)
         else:
             result = uninstall(state, vault)
-    except KapiError as exc:
+    except GateError as exc:
         if as_json:
             print(json.dumps({'error': exc.code, 'message': str(exc)}, ensure_ascii=True), file=sys.stderr)
         else:

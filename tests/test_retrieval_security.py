@@ -127,10 +127,9 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertNotIn("Atlas mimari karar", pub.stdout)
 
     def test_search_leading_flags_json_repl_and_local_search(self) -> None:
-        # Leading --vault / --state flags must dispatch to search / ara
+        # Leading --vault / --state flags must dispatch to search
         for cmd in (
             [sys.executable, "-B", str(self.vault / "vesper.py"), "--vault", str(self.vault), "search", "--json", "atlas"],
-            [sys.executable, "-B", str(self.vault / "vesper.py"), f"--vault={self.vault}", "ara", "--json", "atlas"],
             [sys.executable, "-B", str(LOCAL_SEARCH), "--vault", str(self.vault), "--json", "atlas"],
         ):
             res = _run(cmd, cwd=self.tmp, env=self.env)

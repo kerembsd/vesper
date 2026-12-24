@@ -700,10 +700,10 @@ class SyncEngine:
         return None
 
     def completion_health(self):
-        """Report legacy done tasks and invalid strict contracts without editing sources."""
+        """Report invalid strict completion contracts without editing sources."""
         with self.store._connect() as db:
             records = [json.loads(row[0]) for row in db.execute('SELECT payload FROM records ORDER BY id')]
-        legacy_done, strict_issues = [], []
+        strict_issues = []
         for record in records:
             if record.get('kind') != 'task':
                 continue
@@ -711,11 +711,8 @@ class SyncEngine:
                 issue = self._completion_issue(record, record.get('source'))
                 if issue:
                     strict_issues.append({'id': record.get('id'), 'source': record.get('source'), 'reason': issue})
-            elif record.get('status') == 'done':
-                legacy_done.append({'id': record.get('id'), 'source': record.get('source')})
         return {'strict_issue_count': len(strict_issues), 'strict_issues': strict_issues[:20],
-                'legacy_done_count': len(legacy_done), 'legacy_done': legacy_done[:20],
-                'truncated': len(strict_issues) > 20 or len(legacy_done) > 20}
+                'truncated': len(strict_issues) > 20}
 
     def validity_health(self):
         """Report `validity: rejected` that has no effect because the record is not an inference or preference,

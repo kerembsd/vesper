@@ -1,4 +1,4 @@
-"""Obsidian-Native Knowledge Organization & Lint (RFC #368 P0-E).
+"""Obsidian-Native Knowledge Organization & Lint.
 
 ReDoS-safe wikilink parser, vault link linting (broken links, orphans),
 backlink graph analysis, and human-friendly MOC (Maps of Content) generation.
@@ -709,33 +709,6 @@ def lint_vault(vault_root, folder=None, *, state=None):
         result["truncated"] = truncated
         result["report_limit"] = LINT_REPORT_LIMIT
     return result
-
-
-def extract_note_title(full_path):
-    """Extract human-readable title from markdown note (frontmatter title, first # Heading, or stem)."""
-    from vesper.frontmatter import parse
-    path = Path(full_path)
-    try:
-        content = path.read_text(encoding="utf-8-sig")
-    except Exception:
-        return path.stem
-
-    try:
-        metadata, body = parse(content)
-    except (ValueError, RecursionError):
-        metadata, body = {}, content
-        lines = content.splitlines()
-        if lines and lines[0].strip() == "---":
-            for idx, line in enumerate(lines[1:], 1):
-                stripped = line.strip()
-                if stripped == "---":
-                    body = "\n".join(lines[idx + 1:])
-                    break
-                if stripped.startswith("title:"):
-                    val = stripped.split("title:", 1)[1].strip().strip('"').strip("'")
-                    if val:
-                        return val
-    return _note_title(path.stem, metadata, body, content)
 
 
 def _note_title(stem, metadata, body, content):

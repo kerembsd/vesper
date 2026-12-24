@@ -1,4 +1,4 @@
-"""Local hygiene mechanisms ported from MrMerkus/MMS into the Vesper shape.
+"""Local hygiene mechanisms adapted for Vesper.
 
 Reads files and directories only: no model call, no network. Writes are limited
 to the hook path the user opted into (soru cooldown markers and the touch log)
@@ -6,7 +6,7 @@ and to the settings file the CLI saves, all under the runtime state, never
 inside the vault. The word cap reports; it never splits or moves a file. The
 done-task sweep reports; Vesper stores record identity in the runtime database by
 source path, so moving a source out from under a record would orphan its
-history, which is why there is no automatic move here (MMS kapanis.sh moves
+history, which is why there is no automatic move here (automatic moves are kept opt-in
 because its vault has no index). Human lines are ASCII Turkish, matching the
 other modules.
 
@@ -39,7 +39,7 @@ import unicodedata
 _MODULE_DIR = str(Path(__file__).resolve().parents[1])
 if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
-# Compatibility exports used by the sync/bridge/projection modules and Yakala checks.
+# Compatibility exports used by the sync/bridge/projection modules.
 from vesper.core_text import SENSITIVE_WORDS as SENSITIVE_WORDS, _is_closed_task, sensitive_fold as fold, sensitive_excluded, sensitive_source as sensitive_source
 
 # Companion memory files grow by design and are compacted by the
@@ -65,20 +65,20 @@ INBOX_WORDS = re.compile(r'(?:inbox|inboxes|gelenkutusu|gelenkutum)')
 INBOX_FILE_LIMIT = 5000  # notes counted per inbox folder; the report says when it stopped early
 
 # Machine views and archives grow without being read into context, so they are
-# exempt from the word cap. Mirrors the MMS muafiyet list.
+# exempt from the word cap.
 CAP_EXCLUDED_DIRS = {'daily', 'knowledge', 'receipts', 'raw', 'tasks'}
 ARCHIVE_WORDS = re.compile(r'(?:arsiv|archive|archives|arsivler)')
 SKILL_OR_INDEX = re.compile(r'(?i)(skill\.md|index\.md|indeks\.md)$')
 # Generated, template, archive or code-adjacent folders never carry residence
 # notes; matched against the folded words of a top-level name, so "Templates"
 # and "archive" are skipped too. Generic product names only: a personal
-# vault layout never enters the code (#130 decision); kasa-class names are
+# vault layout never enters the code; sensitive folder names are
 # covered by sensitive_excluded().
 SORU_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node_modules|raw|tmp|out|output|bin|'
                             r'log|logs|scripts|tests|docs|templates?|sablon|sablonlar|attachments?|ekler|'
                             r'inbox|archives?|arsiv|arsivler)')
 # Kasa-class folders: personal or financial content that must never reach the
-# session context through the hygiene channels. The MMS vault answered this with
+# session context through the hygiene channels. Earlier vault layouts answered this with
 # a dedicated kasa/ folder its loader never opens; a Vesper vault has no such
 # folder, so the same guarantee is enforced by name and by finding: any
 # top-level folder whose name carries one of these words is skipped by every
@@ -88,7 +88,7 @@ SORU_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node
 # name: real folders are "Kasa", "410-Sifreler", "MUSTERILER" or arrive NFD
 # from macOS/iCloud, and none of those matched `^(şifre|...)$`. Python's
 # re.IGNORECASE does not fold Turkish İ/ı either, so the name is folded first.
-# Archives are not kasa-class: they are quiet by design, not private, and the
+# Archives are not sensitive folders: they are quiet by design, not private, and the
 # template ships "archive".
 
 # Directories a walk must never descend into: they are code, not notes.
@@ -183,7 +183,7 @@ def check_inbox_settings(value):
     for name in folders:
         if (not name.strip() or name != name.strip() or len(name) > 255 or '/' in name or '\\' in name or
                 name in ('.', '..') or name.startswith('.') or sensitive_excluded(name)):
-            raise ValueError('inbox folder must be one visible top-level folder name, not a kasa-class folder: ' +
+            raise ValueError('inbox folder must be one visible top-level folder name, not a sensitive folder: ' +
                              repr(name))
     if len({fold(name) for name in folders}) != len(folders):
         raise ValueError('inbox folders repeat a name')
@@ -581,11 +581,11 @@ def hook_cap_warning(vault, payload, cap=DEFAULT_CAP, harness=None, state=None):
 def folder_questions(vault, state, cooldown_days=14, limit=3):
     """Questions for top-level user folders that stayed empty or silent.
 
-    Mirrors MMS soru-sirasi, with the #130 budget decision: only the folder's
+    Lightweight folder-staleness check: only the folder's
     own mtime and its direct children are read, no rglob and no deep tree walk.
     A per-folder marker under the runtime state keeps one ask per quiet
     period; it is removed when the folder warms. Hook path only: this writes
-    markers, so the doctor must never call it. Companion, kasa-class, archive,
+    markers, so the doctor must never call it. Companion, sensitive, archive,
     template and system folders are never asked about.
     """
     vault = Path(vault).resolve()
@@ -638,7 +638,7 @@ def touch_log(state, vault, payload):
 
     Opt-in (promotion): the hook only calls this when the user turned the terfi
     report on. PostToolUse only, paths inside the vault (Claude file_path or
-    Codex apply_patch headers). Companion, kasa-class, archive and machine
+    Codex apply_patch headers). Companion, sensitive, archive and machine
     folders are never logged. About 2000 lines: the oldest half is dropped
     atomically once the file grows past the bound.
     """
@@ -671,11 +671,11 @@ def touch_log(state, vault, payload):
 
 
 def promotion(vault, state, days=30, limit=8):
-    """Hot and cold top-level usage report from the touch log, MMS terfi-like.
+    """Hot and cold top-level usage report from the touch log.
 
     Reads only: hot = most appended folders, cold = user folders with no touch
     in the window (shallow mtimes, same budget and skip rules as
-    folder_questions). The move decision stays with the user, exactly like MMS.
+    folder_questions). The move decision stays with the user.
     """
     vault, state = Path(vault).resolve(), Path(state).resolve()
     companions = companion_names(vault, state)
@@ -732,7 +732,7 @@ def _only_entry_bytecode(cache):
 def boundary(vault):
     """Repository and vault-root boundary checks; information for the doctor.
 
-    The MMS denetci guards four invariants here: one code root inside the vault
+    The boundary check guards four invariants here: one code root inside the vault
     (node_modules / venv), one nested second repo, an Obsidian index above or
     below the root, and privacy-facing leftovers. Each check reads only paths.
     The kasa check reports the sensitive folders the hygiene scans already
@@ -747,7 +747,7 @@ def boundary(vault):
             and sensitive_excluded(entry.name)]
     if kasa:
         report['sensitive_excluded'] = kasa
-        report['findings'].append('kasa_excluded: ' + ', '.join(kasa) +
+        report['findings'].append('sensitive_excluded: ' + ', '.join(kasa) +
                                   '; sync and automatic context skip these folders. Use'
                                   ' visibility: private for additional protection when moving notes.')
     parent = vault.parent
@@ -860,8 +860,8 @@ def _inbox_folder(name, configured):
 
 def _capture_time(path):
     """When a note was captured: a valid frontmatter `created` date, else the file mtime; None for a
-    processed yakala card (`tur: yakala`, `durum: islendi`), or index note (`type: index` / `Inbox.md`),
-    which no longer waits (#469).
+    processed capture card (`status` in processed/done) or index note (`type: index` / `Inbox.md`),
+    which no longer waits.
 
     A clone, a sync client or a restore rewrites mtimes, so a week-old capture would read as new;
     the note's own date survives that. A missing or malformed date falls back to the mtime.
@@ -873,12 +873,12 @@ def _capture_time(path):
     modified = path.stat().st_mtime
     with path.open(encoding='utf-8-sig', errors='replace') as handle:
         head = handle.read(4096)
-    values = _front_values(head, ('created', 'tur', 'durum', 'yakalandi', 'type', 'kind'))
-    if values.get('type') == 'index' or values.get('kind') == 'index' or values.get('tur') == 'indeks':
+    values = _front_values(head, ('created', 'captured', 'status', 'type', 'kind'))
+    if values.get('type') == 'index' or values.get('kind') == 'index':
         return None
-    if values.get('tur') == 'yakala' and values.get('durum') == 'islendi':
+    if values.get('status') in ('processed', 'done'):
         return None  # a capture card the agent already processed is no longer waiting
-    created = values.get('created') or (values.get('yakalandi', '') if values.get('tur') == 'yakala' else '')
+    created = values.get('created') or values.get('captured', '')
     match = re.match(r'(\d{4})-(\d{2})-(\d{2})', created)
     if not match:
         return modified

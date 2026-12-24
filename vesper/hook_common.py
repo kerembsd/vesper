@@ -115,27 +115,18 @@ def _get_session_receipt(database, harness, session, since):
 
 
 def reminder_opt_out(folder, digest, *, strict=False):
-    """Opt-out marker for this session: .optout, or an empty .done/.kdone pair from earlier hooks.
-    A pair the reminders wrote names its window, so it is not an opt-out.
+    """Opt-out marker for this session (.optout).
     With strict=True, propagate I/O errors other than a missing marker."""
     folder = Path(folder)
-
-    def marker_info(suffix):
-        try:
-            return os.lstat(folder / (digest + suffix))
-        except FileNotFoundError:
-            return None
-        except OSError:
-            if strict:
-                raise
-            return None
-
-    if marker_info(".optout") is not None:
+    try:
+        os.lstat(folder / (digest + ".optout"))
         return True
-    legacy = (marker_info(suffix) for suffix in (".done", ".kdone"))
-    if strict:
-        legacy = tuple(legacy)  # Check both markers even if the first is absent.
-    return all(info is not None and info.st_size == 0 for info in legacy)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        if strict:
+            raise
+        return False
 
 
 ANTIGRAVITY_TRANSCRIPT_LIMIT = 2 * 1024 * 1024

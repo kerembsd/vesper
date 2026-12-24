@@ -88,14 +88,14 @@ Kurulu kasa kökünden çalıştırılır. Etkileşimli terminallerde sade insan
 
 | Komut | Ne yapar |
 |---|---|
-| `python3 vesper.py` *(veya `doctor`, `health`, `saglik`)* | Tek ekranlık sade sağlık kartı (ayrıntı için `--verbose`, otomasyon için `--json`) |
-| `python3 vesper.py search [sorgu]` *(veya `ara`)* | Çevrimdışı, salt-okunur yerel arama (sorgusuz çalıştırılırsa etkileşimli `search ›` kipi) |
+| `python3 vesper.py` *(veya `doctor`, `health`)* | Tek ekranlık sade sağlık kartı (ayrıntı için `--verbose`, otomasyon için `--json`) |
+| `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama (sorgusuz çalıştırılırsa etkileşimli `search ›` kipi) |
 | `python3 vesper.py sync [--passages]` | Markdown notlarını SQLite indeksine eşitler; isteğe bağlı pasaj önbelleğini hazırlar |
 | `python3 vesper.py context --harness <istemci> "..."` | Ajanların kullandığı kaynak bağlantılı bağlam çekimi (`--no-sync` ile salt-okunur hız) |
 | `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı ve yazım kayıtlı güvenli not işlemleri |
 | `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum iş kaydı |
 | `python3 vesper.py companion-compact` | Eski `Session.md` / `Threads.md` kayıtlarını tek karakter silmeden `memory/Archive/` altına taşır |
-| `python3 vesper.py link / unlink / status` | Kasa dışındaki kod depolarını (ör. `~/Projects/<proje>`) kasaya köprüler *(Türkçe takma adlar: `bagla` / `ayir` / `durum`)* |
+| `python3 vesper.py link / unlink / status` | Kasa dışındaki kod depolarını (ör. `~/Projects/<proje>`) kasaya köprüler |
 | `python3 vesper.py jev status` | İsteğe bağlı harici Jev danışmanı (varsayılan kapalı, kapalıyken 0 ms yük) |
 
 Arama örnekleri:

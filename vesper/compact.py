@@ -483,7 +483,6 @@ _LINK_HEAD = r'(?<![\\\[\]])(!?\[[^\[\]\\`<>\r\n]*\]\([ \t]*(?![ \t]))'  # no ba
 _LINK_TAIL = r'((?:[ \t]+"[^"\\`$|\r\n]*")?[ \t]*\))'
 _RELINK_DEST = r'(<{prefix}[^<>\\&`$|\[\]\r\n]*>|{prefix}[^\s()<>\\&"`$|\[\]\x00-\x1f\x7f]*)'
 _EXPLICIT_DEST = re.compile(_RELINK_DEST.format(prefix=r'\.\.?/'))
-_LEGACY_RELINK = re.compile(_LINK_HEAD + _RELINK_DEST.format(prefix=r'\.\./') + _LINK_TAIL)
 _ANY_LINK = re.compile(_LINK_HEAD + r'(<[^<>\\`$|\[\]\r\n]*>|[^\s()<>\\`$|\[\]\x00-\x1f\x7f]*)' + _LINK_TAIL)
 # One pass per kind, so a false opening of one kind (say in code) cannot swallow a real one of
 # another. `%%` and `$$` toggle, so their pairing is unsure: from the first one to the end.
@@ -499,9 +498,9 @@ _RELINK_PLAIN = re.compile(r' {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4}(?=[^ \t]))*(?!
 _RELINK_RISKY = re.compile(r'[`<|$]|\[\[|\]\]|\[\^|\^\[|\]:|\]\(|://|www\.', re.I)
 
 
-def _relink_line(line, depth, *, legacy=False):
+def _relink_line(line, depth):
     def target(match):
-        if not legacy and not _EXPLICIT_DEST.fullmatch(match[2]):
+        if not _EXPLICIT_DEST.fullmatch(match[2]):
             return match[0]
         bare = match[2].strip('<>')
         path = re.split('[#?]', bare, maxsplit=1)[0]
@@ -512,7 +511,7 @@ def _relink_line(line, depth, *, legacy=False):
         return match[1] + '<' * pointy + '../' + match[2][pointy:] + match[3]
     # Consume the whole link, even for destinations we leave alone. Its title can contain
     # text shaped like another link, which must not become a separate match.
-    return (_LEGACY_RELINK if legacy else _ANY_LINK).sub(target, line)
+    return _ANY_LINK.sub(target, line)
 
 
 def _relink_safe(source):
@@ -574,7 +573,7 @@ def _relink_variant(committed, raw, folder):
     """Match verified move records, including those written before ./ targets were rebased."""
     depth, old, new = len(PurePosixPath(folder).parts), LINE.findall(committed), LINE.findall(raw)
     return len(old) == len(new) and all(
-        a == b or a == _relink_line(b, depth) or a == _relink_line(b, depth, legacy=True)
+        a == b or a == _relink_line(b, depth)
         for a, b in zip(old, new)
     )
 

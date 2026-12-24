@@ -1,4 +1,4 @@
-"""Vesper Learning Candidate Ledger (RFC #368 P0-A/Package 2).
+"""Vesper Learning Candidate Ledger.
 
 Maintains lightweight, source-linked learning candidates before knowledge distillation.
 Persisted in state/learning-state.jsonl; zero network, zero external dependencies.

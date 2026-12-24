@@ -1,4 +1,4 @@
-"""Unified Workspace Registry (RFC #368 P0-C, P0-D).
+"""Unified Workspace Registry.
 
 Workspace metadata (name, kind, lifecycle, rules file, note roots, provisioning
 state) lives in its own vault-local file, ``.vesper-workspaces.json``. Folder
@@ -266,7 +266,7 @@ def _project_parent(vault_root):
     return "projects"
 
 
-def _legacy_entry(project, parent="projects"):
+def _default_entry(project, parent="projects"):
     return {
         "id": project,
         "name": project,
@@ -303,7 +303,7 @@ def read_workspaces(vault_root):
     for project in folders.values():
         if project not in result:
             parent = parent or _project_parent(vault_root)
-            result[project] = _view(project, _legacy_entry(project, parent), folders, False)
+            result[project] = _view(project, _default_entry(project, parent), folders, False)
     return result
 
 
@@ -334,7 +334,7 @@ def matching_workspace_ids(vault_root, query):
 def _workspace_view(vault_root, workspace_id):
     view = read_workspaces(vault_root).get(workspace_id)
     # A legacy project whose last folder was just disconnected has no record left.
-    return view if view is not None else _view(workspace_id, _legacy_entry(workspace_id, _project_parent(vault_root)),
+    return view if view is not None else _view(workspace_id, _default_entry(workspace_id, _project_parent(vault_root)),
                                                 {}, False)
 
 
@@ -463,7 +463,7 @@ def _set_lifecycle(vault_root, workspace_id, lifecycle):
         if workspace_id not in folders.values():
             raise ValueError(f"workspace not found: {workspace_id}")
         # A legacy project gets a registry record the first time its metadata changes.
-        entry = _legacy_entry(workspace_id, _project_parent(vault_root))
+        entry = _default_entry(workspace_id, _project_parent(vault_root))
         entry["created_at"] = now
     entry["lifecycle"] = lifecycle
     entry["updated_at"] = now
@@ -485,7 +485,7 @@ def unarchive_workspace(vault_root, workspace_id):
 
 
 def plan_workspace(vault_root, workspace_id, kind="general", name=None, description=None, sources=None, rules=None):
-    """Generate a verifiable provisioning plan for a workspace without disk mutation (RFC #368 P0-D)."""
+    """Generate a verifiable provisioning plan for a workspace without disk mutation."""
     return _plan(vault_root, workspace_id, kind, name, description, sources, rules)
 
 
@@ -725,7 +725,7 @@ def _compensate(root, workspace_id, token, resumed, created_dirs, created_files,
 
 @_serialized_write
 def provision_workspace(vault_root, workspace_id, kind=None, name=None, description=None, sources=None, rules=None, dry_run=False):
-    """Provision a workspace with compensating rollback, template scaffolding and verification (RFC #368 P0-D).
+    """Provision a workspace with compensating rollback, template scaffolding and verification.
 
     A registry record marked ``provision.status: pending`` is written before the first
     file, so an interrupted run stays visible. On failure only this attempt's own changes

@@ -16,10 +16,8 @@ import unicodedata
 from vesper.exclusions import EXCLUDABLE_COMPONENTS, read_exclusions
 from vesper.managed import COMPONENT_PATHS, SKILL_ROOTS
 
-KINDS = ('core', 'files', 'region', 'seed', 'job')
 # exclusion: a name in .vesper-exclusions.json (the part's id, or only its group);
 # parts_file: .vesper-parts.json; none: always on today.
-SWITCHES = ('exclusion', 'parts_file', 'none')
 GROUPS = ('skills',)
 # Kept equal to vesper.install.PERSON_TEMPLATE_PATH and companion defaults by contract tests.
 PERSON_TEMPLATE = 'templates/person.md'
@@ -202,14 +200,6 @@ def owners(path):
             found = ([] if length > best else found) + [part['id']]
             best = length
     return found
-
-
-def part_for(path):
-    """The id of the one part that owns path, or None for a path no part writes."""
-    found = owners(path)
-    if len(found) > 1:
-        raise ValueError('vault path owned by several parts: ' + ', '.join(found))
-    return found[0] if found else None
 
 
 def status(vault):

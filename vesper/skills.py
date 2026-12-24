@@ -452,13 +452,3 @@ def _sync_skills(vault, state, mode, *, skill_import=None):
     finally:db.close()
     return result
 
-
-def import_skill(vault, state, source, name=None, mode=None):
-    """Copy only an explicitly selected skill; never scan global skill stores."""
-    vault=Path(vault).resolve();state=Path(state).resolve();source=Path(source).expanduser().resolve()
-    if _state_in_vault(state,vault):raise ValueError('skill state must be outside vault')
-    name=name or source.name
-    if not name or name.startswith('.') or '/' in name or '\\' in name or name in ('.','..'):
-        raise ValueError('invalid skill name')
-    _tree(source,source)  # Reject all nested symlinks before importing assets.
-    return _sync_skills(vault,state,mode,skill_import=(source,name))

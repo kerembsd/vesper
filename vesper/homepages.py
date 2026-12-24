@@ -22,8 +22,6 @@ from vesper.util import atomic
 from vesper.preferences import read_settings_bytes
 
 # Reader capability used by rollback preflight; old readers lose dependency policy.
-HOMEPAGE_ROLLBACK_POLICY = 1
-
 CELL = re.compile(r'<!-- vesper-field:(\{[^\r\n]*?\}) -->([^\r\n]*?)<!-- /vesper-field -->')
 CREATION = re.compile(r'<!-- vesper-homepage-create:([0-9a-f]{64}) -->')
 # The selections homepage-create recorded, in the runtime state outside the vault. A page's

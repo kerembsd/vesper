@@ -143,13 +143,13 @@ class CliArchitectureTest(unittest.TestCase):
                 self.assertEqual(res_json.returncode, 2)
                 self.assertEqual(json.loads(res_json.stderr)["error"], "UnsupportedCommand")
 
-            # health / saglik alias must not rewrite option values like `--project health`
+            # health alias must not rewrite option values like `--project health`
             opt = _run([sys.executable, "-B", str(vault / "vesper.py"), "health", "--project", "health"], cwd=vault, env=env_en)
             self.assertNotIn("--project doctor", opt.stderr)
 
             # Compact doctor card stays English even under Turkish locale + VESPER_LANG=tr
             doc_en = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "health"], cwd=vault, env=env_en)
-            doc_tr = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "saglik"], cwd=vault, env=env_tr)
+            doc_tr = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "health"], cwd=vault, env=env_tr)
             self.assertEqual(doc_en.returncode, 0, doc_en.stderr)
             self.assertEqual(doc_tr.returncode, 0, doc_tr.stderr)
             self.assertIn("All good", doc_en.stdout)
@@ -394,10 +394,10 @@ class CliArchitectureTest(unittest.TestCase):
                 "schema": 1, "vault": str(vault.resolve()), "direction": "update",
                 "from_version": "1.0.0", "to_version": "1.0.0", "operations": [],
             }
-            (state / "update-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+            (vault_state := state / "install-journal.json").write_text(json.dumps(journal), encoding="utf-8")
             recovered = installer.install(vault, state)
             self.assertTrue(recovered.get("install_resumed"))
-            self.assertFalse((state / "update-journal.json").exists())
+            self.assertFalse(vault_state.exists())
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -428,6 +428,20 @@ class CliArchitectureTest(unittest.TestCase):
             ".v3-backup-",
             ".v3-skill-",
             "Last-Session/Threads",
+            "v3-install.json",
+            "kapi.json",
+            "kapi-kur.json",
+            "kapi.lock",
+            "KapiError",
+            "last-update.json",
+            "update-journal.json",
+            "update-lock.sqlite3",
+            "v2-bodydf",
+            "kasa-class",
+            "kasa_excluded",
+            "ingest-server",
+            "_LEGACY_EXTERNAL_REASON_PREFIX",
+            "_LEGACY_RELINK",
         )
         offenders: list[str] = []
         for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):

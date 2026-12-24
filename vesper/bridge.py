@@ -744,9 +744,9 @@ def _state_in_vault(state, vault):
     return within(state, vault)
 
 
-def install_bridge(vault, state, harness, roots, events=None, context_chars=1500, home=None, *, replace=False, kapi=False):
-    """kapi=True (`vesper.py gate setup`): no --project-root at all, the bridge serves the folders linked
-    in <state>/kapi.json. A bridge from before gate answers quietly for such a command line."""
+def install_bridge(vault, state, harness, roots, events=None, context_chars=1500, home=None, *, replace=False, gate=False):
+    """gate=True (`vesper.py gate setup`): no --project-root at all, the bridge serves the folders linked
+    in <state>/gate-links.json. A bridge without gate ignores such a command line."""
     vault = Path(vault).expanduser().resolve()
     if not vault.is_dir() or not 0 <= context_chars <= 4000:
         raise ValueError('Invalid vault or context budget')
@@ -756,7 +756,7 @@ def install_bridge(vault, state, harness, roots, events=None, context_chars=1500
     if harness not in ('claude', 'codex', 'antigravity'):
         raise ValueError(f'Unsupported harness for global bridge: {harness}')
     roots = [Path(p).expanduser().resolve() for p in roots]
-    if (not roots and not kapi) or any(not p.is_dir() for p in roots):
+    if (not roots and not gate) or any(not p.is_dir() for p in roots):
         raise ValueError('Project roots must exist')
     for p in roots:
         reason = refused_root(p, vault, home)

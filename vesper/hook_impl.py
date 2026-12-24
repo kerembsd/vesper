@@ -438,16 +438,6 @@ def receipt_context(vault, state, *, learning_review=None):
 
 
 
-def _has_declared_learning(summary):
-    from vesper.learning import receipt_learning
-    return receipt_learning(summary)[0] == 'declared'
-
-
-def _is_bare_no_learning(summary):
-    from vesper.learning import receipt_learning
-    return receipt_learning(summary)[0] == 'bare_none'
-
-
 def _has_staged_candidates(state, session, since):
     """Candidates staged in this edit window; an older entry must not answer for a new session."""
     try:
@@ -953,7 +943,7 @@ def drain_queue(vault, state, maintenance=False):
             held = []
             off = (('seed/companion', 'jobs/skill-mirror', 'jobs/receipt-gate')
                    if os.path.lexists(Path(vault) / '.vesper-parts.json') else ())
-        if ((state / 'vesper-install.json').exists() or (state / 'v3-install.json').exists()) and 'seed/companion' not in off:
+        if (state / 'vesper-install.json').exists() and 'seed/companion' not in off:
             from vesper.companion import initialize
             initialize(vault, state)
         engine = SyncEngine(vault, state)
@@ -2436,7 +2426,7 @@ def run_installed():
         argv = sys.argv[1:]
         raw_state = _option(argv, "--state")
         state = Path(raw_state).expanduser() if raw_state else None
-        if state is None or not state.is_absolute() or not os.path.lexists(state / "update-journal.json"):
+        if state is None or not state.is_absolute() or not os.path.lexists(state / "install-journal.json"):
             raise
         record_error(state, exc)
         print(quiet(_option(argv, "--harness"), _option(argv, "--event")))

@@ -35,29 +35,6 @@ VAULT_SIG_FILE = "vault-sig.json"
 STAT_CACHE_FILE = "stat-cache.json"
 
 
-def enable_state_pycache(state: Path | str, vault: Path | str | None = None) -> bool:
-    """Redirect Python .pyc writes into <state>/pycache so the vault stays 100% clean."""
-    try:
-        state_path = Path(state).expanduser().resolve()
-        if vault is not None:
-            vault_path = Path(vault).expanduser().resolve()
-            if state_path == vault_path or vault_path in state_path.parents:
-                return False
-        if state_path.is_symlink() or not state_path.is_dir():
-            return False
-        cache_dir = state_path / "pycache"
-        if cache_dir.is_symlink():
-            return False
-        cache_dir.mkdir(exist_ok=True)
-        if not os.access(cache_dir, os.W_OK | os.X_OK):
-            return False
-        sys.pycache_prefix = str(cache_dir)
-        sys.dont_write_bytecode = False
-        return True
-    except OSError:
-        return False
-
-
 def sqlite_file_uri(path: Path | str, query: str = "") -> str:
     """Build a SQLite file: URI without importing urllib.request / http.client / ssl."""
     resolved = Path(path).resolve()

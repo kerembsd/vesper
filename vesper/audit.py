@@ -81,7 +81,7 @@ _LEADING_NON_LETTERS = re.compile(r'^[\W\d_]+')
 NOTE_READ_MAX_BYTES = 32 * 1024 * 1024
 
 SYSTEM_EXCLUDED_FILES = {
-    'claude.md', 'agents.md', 'readme.md', 'core.md', 'soul.md', 'rules.md', 'session.md',
+    'claude.md', 'agents.md', 'readme.md', 'core.md', 'rules.md', 'session.md',
     'threads.md', 'journal.md', 'vesper.py'
 }
 
@@ -103,7 +103,7 @@ def _auditable(path: Path, rel_path: str, *, strict: bool = False) -> tuple[dict
     """(metadata, body) when a note may appear in the report, else None.
 
     The context boundary, not a looser copy of it: no symlink (the folder check would name
-    one file and the read would open another), no kasa-class folder, frontmatter the engine
+    one file and the read would open another), no sensitive folder, frontmatter the engine
     can parse, visibility public or internal (missing means internal) and a trusted record.
     """
     if path.is_symlink() or sensitive_source(rel_path):

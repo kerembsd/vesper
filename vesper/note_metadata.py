@@ -16,7 +16,7 @@ class NoteReplacementRefused(OSError):
 def publish_new(staged, path):
     """Give a complete file in the same folder its final name, or raise FileExistsError.
 
-    Yakala, editors and sync clients do not take the note writer's lock. A name one of them
+    External editors and sync clients do not take the note writer's lock. A name one of them
     used after the last check is never replaced, and a reader sees nothing or the whole file.
     """
     if os.name == 'nt':

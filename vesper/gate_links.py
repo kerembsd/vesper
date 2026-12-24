@@ -1,4 +1,4 @@
-"""Read-only Kapi project link registry and filesystem identity helpers (Layer 4)."""
+"""Read-only gate project link registry and filesystem identity helpers (Layer 4)."""
 import ctypes
 import json
 import os
@@ -9,10 +9,10 @@ import subprocess
 import sys
 import unicodedata
 
-REGISTRY = 'kapi.json'
+REGISTRY = 'gate-links.json'
 
 
-RECORD = 'kapi-kur.json'
+RECORD = 'gate-install.json'
 
 
 SCHEMA = 1
@@ -24,14 +24,11 @@ NAME_LIMIT = 80
 _ID = re.compile(r'prj_[0-9a-f]{24}')
 
 
-SUMMARY_CHARS = 700
-
-
 HARNESSES = ('claude', 'codex', 'antigravity')
 
 
-class KapiError(ValueError):
-    """A refusal or failure the person can act on; the message is Turkish and names no secret."""
+class GateError(ValueError):
+    """A refusal or failure the user can act on; never names a secret."""
 
     def __init__(self, code, message):
         super().__init__(message)
@@ -298,17 +295,17 @@ def _read_record(state):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        raise KapiError('unreadable', 'Could not read gate install record: ' + str(path)) from exc
+        raise GateError('unreadable', 'Could not read gate install record: ' + str(path)) from exc
     if isinstance(data, dict) and type(data.get('schema')) is int and data['schema'] > SCHEMA:
-        raise KapiError('too_new', 'Gate install record is from a newer Vesper version; update the vault first.')
+        raise GateError('too_new', 'Gate install record is from a newer Vesper version; update the vault first.')
     if (not isinstance(data, dict) or not isinstance(data.get('hooks'), dict)
             or not isinstance(data.get('skills'), dict) or not isinstance(data.get('profiles', {}), dict)):
-        raise KapiError('unreadable', 'Could not read gate install record: ' + str(path))
+        raise GateError('unreadable', 'Could not read gate install record: ' + str(path))
     hooks, profiles, skills = data['hooks'], data.get('profiles', {}), data['skills']
     return {'vault': data.get('vault') if isinstance(data.get('vault'), str) else None,
             # harness -> the client settings file the hooks went into (CLAUDE_CONFIG_DIR, CODEX_HOME...)
             'hooks': {h: f for h, f in hooks.items() if h in HARNESSES and isinstance(f, str)},
-            # Reused bridges pin a profile too, without giving Kapı ownership of their hooks.
+            # Reused bridges pin a profile too, without giving gate ownership of their hooks.
             'profiles': {h: f for h, f in (profiles | hooks).items() if h in HARNESSES and isinstance(f, str)},
             'skills': {k: v for k, v in skills.items() if isinstance(k, str) and isinstance(v, str)}}
 

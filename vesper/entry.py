@@ -275,15 +275,6 @@ def state_location_lines(location):
     return lines
 
 
-def receipt_line_endings_lines(report):
-    """Doctor line for the receipt line-ending warning (#205); information only, never a status."""
-    if isinstance(report, dict) and report.get('status') == 'warning':
-        return ['Receipt line endings (info): core.autocrlf=true and receipts/ is not pinned; receipts from another'
-                ' machine may check out with CRLF and trigger conflict errors.'
-                ' Add "receipts/** -text" to .gitattributes.']
-    return []
-
-
 def privacy_spelling_count(result):
     """How many notes the last stored sync kept private or read through a non-standard spelling (#963).
 
@@ -311,17 +302,6 @@ def sync_copy_lines(result):
     if extra > 0:
         lines.append('+' + str(extra) + ' more possible copy/copies; use --json for details.')
     return lines
-
-
-def passage_cache_lines(passages):
-    """The sync --passages line: whether prompt-context jobs now find a complete cache."""
-    status = passages.get('status')
-    if status == 'complete':
-        return ['Passage cache ready: ' + str(passages.get('records', 0)) + ' record(s), ' +
-                str(passages.get('seconds', 0)) + ' s.']
-    if status == 'pending':
-        return ['Passage cache incomplete: state directory is not writable or cache limit was exceeded.']
-    return ['Passage cache failed: ' + plain_text(str(passages.get('error', status))) + '.']
 
 
 def privacy_frontmatter_lines(result):
@@ -429,23 +409,6 @@ def index_exclude_arguments(names, windows=None):
     return ' '.join(words)
 
 
-def sensitive_review_lines(report, py_cmd):
-    """Doctor line for top-level folders whose name looks private and that sync still indexes."""
-    review = report.get('sensitive_review') if isinstance(report, dict) else None
-    dirs = [entry for entry in (review or {}).get('dirs') or [] if isinstance(entry, dict) and entry.get('dir')]
-    if not dirs:
-        return []
-    shown = ', '.join(plain_text(entry['dir']) + (' (' + str(entry['notes']) + ' note(s))' if entry.get('notes') else '')
-                      for entry in dirs[:5])
-    arguments = index_exclude_arguments([entry['dir'] for entry in dirs])
-    line = ('Privacy (info): top-level folders whose names look private or financial are still indexed: ' + shown +
-            (' and more folders' if len(dirs) > 5 or review.get('truncated') else '') + '.')
-    if arguments:
-        line += (' To exclude them from search and context: ' + py_cmd +
-                 ' vesper.py preferences ' + arguments + ', then ' + py_cmd + ' vesper.py sync')
-    return [line]
-
-
 def env_override_lines(overrides):
     """Single-line summary of active allowlisted VESPER_* env overrides (#961)."""
     if not isinstance(overrides, dict) or not overrides:
@@ -476,53 +439,6 @@ def rewrite_note(entry):
     if entry.get('backup') == 'planned':
         return '; run once without --dry-run to back up the full text to archive, then rewrite the file within the limit.'
     return '; rewrite the file within the limit.'
-
-
-def pinned_overflow(count, source=None):
-    """Doctor line for <!-- vesper:pin --> rules past their cap of half the rule room (#890)."""
-    where = f' ({source})' if source else ''
-    return (f'{count} pinned rule(s) do not fit in the opening budget{where} (info): pinned rules '
-            'use at most half of the rule budget. Reduce the pin marker to the most essential items.')
-
-
-def companion_opening_lines(opening):
-    """Doctor lines for the companion opening report (#916, #932).
-
-    A starved identity file is a warning the summary counts; a clipped Journal.md is information.
-    """
-    opening = opening if isinstance(opening, dict) else {}
-    files = opening.get('files') if isinstance(opening.get('files'), dict) else {}
-    lines = []
-    if opening.get('status') == 'warn':
-        ident = plain_text(opening.get('identity') or 'Core.md')
-        ientry = files.get(opening.get('identity') or 'Core.md') or {}
-        if ientry.get('omitted'):
-            lines.append(f'{ident} does not fit at opening (warning): {ientry.get("chars", "?")} chars; '
-                         f'the opening budget ({opening.get("budget")} chars) shows only a read pointer. '
-                         'Rules.md, Session.md, and Threads.md take opening room first; shorten them '
-                         'or review --companion-context-chars.')
-        else:
-            lines.append(f'{ident} is heavily clipped at opening (warning): only '
-                         f'{ientry.get("source_chars", ientry.get("share", 0))} of {ientry.get("chars", "?")} chars fit '
-                         f'(budget {opening.get("budget")} chars). Rules.md, Session.md, and Threads.md take opening '
-                         'room first; shorten them or review the opening budget.')
-    identity_name = opening.get('identity') or 'Core.md'
-    identity_entry = files.get(identity_name)
-    pinned = identity_entry.get('pinned_omitted') if isinstance(identity_entry, dict) else None
-    if isinstance(pinned, int) and not isinstance(pinned, bool) and pinned > 0:
-        lines.append(f'{pinned} pinned identity item(s) do not fit at opening '
-                     f'({plain_text(identity_name)}, info): pinned identity items use at most 10% of the opening budget. '
-                     'Shorten them, pin fewer items, or review --companion-context-chars.')
-    journal_entry = files.get('Journal.md')
-    if isinstance(journal_entry, dict) and (journal_entry.get('omitted') or
-            (journal_entry.get('clipped') and journal_entry.get('share', 0) < 100)):
-        if journal_entry.get('omitted'):
-            lines.append(f'Journal.md does not fit at opening (info): latest entry is {journal_entry.get("chars", "?")} chars; '
-                         'showing only a read pointer.')
-        else:
-            lines.append(f'Journal.md is clipped at opening (info): showing {journal_entry.get("share", 0)} of '
-                         f'{journal_entry.get("chars", "?")} chars from the latest entry.')
-    return lines
 
 
 def doctor_sync_status(result):
@@ -1076,6 +992,16 @@ def _doctor_actionable_lines(result, py_cmd):
     return issues
 
 
+def learning_review_line(result):
+    """One-line English summary of a learn --review result."""
+    pending = int(result.get('pending') or 0)
+    reviewed = int(result.get('reviewed') or 0)
+    with_ref = int(result.get('with_concept_ref') or 0)
+    missing = int(result.get('missing_label') or 0)
+    return (f"Learning review: {pending} pending candidate(s) "
+            f"({reviewed} receipt(s) reviewed, {with_ref} linked to concepts, {missing} unlabeled).")
+
+
 def human_result(result, command, installed_version=None, *, verbose=False, vault_name=None, elapsed_ms=None, use_color=False):
     status = result.get('status', '')
     if result.get('error'):
@@ -1183,7 +1109,7 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                  'Sync interval: ' + str(prefs['interval_minutes']) + ' minutes (0 = every event)',
                  'Auto context: ' + prefs['context_mode'],
                  'Context limit: ' + str(prefs['context_chars']) + ' chars',
-                 'Secret filter: ' + ('on' if prefs['secret_filter'] else 'off (CLI note/task/receipt/checkpoint writes reject detected secrets; web capture and ingest-server are outside this scope)'),
+                 'Secret filter: ' + ('on' if prefs['secret_filter'] else 'off (CLI note/task/receipt/checkpoint writes still reject detected secrets)'),
                  'Project session-start context: ' + ('on' if result.get('project_context') == 'on' else 'off')]
         if result.get('note_language'):
             lines.append('Note language: ' + plain_text(result['note_language']))
@@ -1599,7 +1525,7 @@ def with_recovery_hint(error):
         raw_state = config.get('state') if isinstance(config, dict) else None
         state = Path(raw_state).expanduser() if isinstance(raw_state, str) and raw_state else None
         import os
-        pending = state is not None and state.is_absolute() and os.path.lexists(state / 'update-journal.json')
+        pending = state is not None and state.is_absolute() and os.path.lexists(state / 'install-journal.json')
     except (OSError, ValueError, RuntimeError):
         pending = False
     if not pending:
@@ -1805,12 +1731,6 @@ def _scan_leading_argv(argv):
     return cmd, can_default
 
 
-def _extract_command(argv):
-    """Extract the subcommand after leading global options, defaulting to 'doctor'."""
-    command, _ = _scan_leading_argv(argv)
-    return command if command is not None else 'doctor'
-
-
 def _replace_command_token(argv, old_cmd, new_cmd):
     """Replace only the subcommand token itself, never option values."""
     i = 0
@@ -1893,7 +1813,7 @@ def main(argv=None):
     found_command, sub_argv, default_doctor = _extract_leading_command_and_args(argv)
     if found_command is None and '--version' in argv and '--' not in argv:
         return _print_version(force_json)
-    if found_command in ('saglik', 'health'):
+    if found_command == 'health':
         argv = _replace_command_token(argv, found_command, 'doctor')
         found_command = 'doctor'
     verbose = False
@@ -1965,10 +1885,10 @@ def main(argv=None):
                       'on this machine; the vault may have been synced from another OS. Using this machine\'s '
                       'default state folder: ' + plain_text(state) + '. Permanent fix: reinstall on this machine '
                       'with install.py so hook commands point here too.', file=sys.stderr)
-        if found_command in ('ara', 'search'):
+        if found_command == 'search':
             import vesper.search_cli as search_cli
             return search_cli.run_search(vault, state, sub_argv, force_json=force_json, prog='vesper.py ' + found_command)
-        if found_command in ('link', 'unlink', 'status', 'gate', 'bagla', 'ayir', 'durum', 'kapi'):
+        if found_command in ('link', 'unlink', 'status', 'gate'):
             # Gate: link a project folder from inside it; its own small CLI, no index or sync engine.
             import vesper.gate as gate
             return gate.main([found_command] + sub_argv, vault=vault, state=state, as_json=force_json)

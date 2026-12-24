@@ -224,12 +224,11 @@ class LifecycleHooksTest(unittest.TestCase):
             self.assertNotIn("beyin/bridge.py", text)
             self.assertNotIn("vesper/bridge.py", text)
 
-        # Both English `status` and Turkish `durum` recognize all 3 installed clients
-        for status_cmd in ("status", "durum"):
-            st = _run([sys.executable, "-B", str(self.vault / "vesper.py"), status_cmd, "--json"], cwd=self.vault, env=self.env)
-            self.assertEqual(st.returncode, 0, st.stderr)
-            mine = sorted(name for name, state in json.loads(st.stdout).get("clients", {}).items() if state == "mine")
-            self.assertEqual(mine, ["antigravity", "claude", "codex"])
+        # English `status` recognizes all 3 installed clients
+        st = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "status", "--json"], cwd=self.vault, env=self.env)
+        self.assertEqual(st.returncode, 0, st.stderr)
+        mine = sorted(name for name, state in json.loads(st.stdout).get("clients", {}).items() if state == "mine")
+        self.assertEqual(mine, ["antigravity", "claude", "codex"])
 
         # Invoke installed Claude global hook command from inside ext_repo
         settings = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -256,11 +255,10 @@ class LifecycleHooksTest(unittest.TestCase):
         linked = gate.link(self.vault, self.state, ext_repo, "ExtApp", confirm=lambda *a, **kw: "yes")
         self.assertEqual(linked["status"], "linked")
 
-        # Verify both English `gate context` and Turkish `kapi baglam` invoke bridge.project_block cleanly
-        for ctx_cmd in (("gate", "context"), ("kapi", "baglam")):
-            ctx = _run([sys.executable, "-B", str(self.vault / "vesper.py"), *ctx_cmd, "--json", str(ext_repo)], cwd=self.vault, env=self.env)
-            self.assertEqual(ctx.returncode, 0, ctx.stderr)
-            self.assertIn(json.loads(ctx.stdout)["status"], ("ready", "empty"))
+        # Verify English `gate context` invokes bridge.project_block cleanly
+        ctx = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "gate", "context", "--json", str(ext_repo)], cwd=self.vault, env=self.env)
+        self.assertEqual(ctx.returncode, 0, ctx.stderr)
+        self.assertIn(json.loads(ctx.stdout)["status"], ("ready", "empty"))
 
         bridge_shim = self.vault / ".claude" / "scripts" / "vesper_bridge.py"
         br_res = _run(
@@ -292,12 +290,11 @@ class LifecycleHooksTest(unittest.TestCase):
 
     def test_gate_json_error_goes_to_stderr(self) -> None:
         self.assertEqual(self._install().returncode, 0)
-        for cmd in ("link", "bagla"):
-            res = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "--json", cmd], cwd=self.vault, env=self.env)
-            self.assertEqual(res.returncode, 1)
-            self.assertEqual(res.stdout.strip(), "")
-            err = json.loads(res.stderr)
-            self.assertEqual(err["error"], "refused")
+        res = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "--json", "link"], cwd=self.vault, env=self.env)
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stdout.strip(), "")
+        err = json.loads(res.stderr)
+        self.assertEqual(err["error"], "refused")
 
     def test_moved_vault_reconcile_and_rebind(self) -> None:
         self.assertEqual(self._install().returncode, 0)
@@ -330,7 +327,7 @@ class LifecycleHooksTest(unittest.TestCase):
 
     def test_pending_install_uninstall_hint_and_jev_fast_gate(self) -> None:
         self.assertEqual(self._install().returncode, 0)
-        journal = self.state / "update-journal.json"
+        journal = self.state / "install-journal.json"
         journal.write_text(json.dumps({"direction": "update", "schema": 1}), encoding="utf-8")
         un = self._install(self.vault, self.state, "--uninstall")
         self.assertEqual(un.returncode, 1)

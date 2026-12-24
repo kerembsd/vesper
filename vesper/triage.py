@@ -229,7 +229,7 @@ def scan_inbox(vault: Path, now: float, state: Path | None = None, *, include_no
 
     Respects user-configured --inbox-folder / inbox-report.json settings and
     index-excluded lists (#275). Only counts Markdown capture notes, ignoring
-    configuration or asset files (such as web clipper JSONs).
+    configuration or asset files.
     """
     vault = Path(vault).resolve()
     folders = None

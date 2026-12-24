@@ -536,20 +536,17 @@ def _receipt_harness(event):
 
 
 EXTERNAL_REASON_PREFIX = 'External work reason: '
-_LEGACY_EXTERNAL_REASON_PREFIX = 'Kasa dışı iş gerekçesi: '
 
 
 def external_work_reason(event):
-    """Portable external declaration: the sole legacy ref is this receipt itself."""
+    """Portable external declaration: the sole ref is this receipt itself."""
     ident, summary = event.get('event_id'), event.get('summary')
     if (not isinstance(ident, str) or not isinstance(summary, str)
             or event.get('refs') != ['receipts/' + hashlib.sha256(ident.encode()).hexdigest() + '.md']):
         return None
     first, separator, _ = summary.partition('\n\n')
-    if separator:
-        for prefix in (EXTERNAL_REASON_PREFIX, _LEGACY_EXTERNAL_REASON_PREFIX):
-            if first.startswith(prefix):
-                return first[len(prefix):].strip() or None
+    if separator and first.startswith(EXTERNAL_REASON_PREFIX):
+        return first[len(EXTERNAL_REASON_PREFIX):].strip() or None
     return None
 
 
@@ -2016,11 +2013,6 @@ def knowledge_freshness(vault, db, now=None):
         'total_receipts': total_receipts,
         'latest_source': latest_source,
     }
-
-
-def _fold_tr(text):
-    return (text.replace('\u0130', 'i').replace('I', 'i').lower().replace('\u0307', '')
-            .translate(str.maketrans('ıüşğöç', 'iusgoc')))
 
 
 def check_instruction_conflicts(vault):

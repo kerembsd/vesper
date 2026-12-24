@@ -254,15 +254,13 @@ def _trust_variant(entries):
     return None
 
 
-def _web_clipper_card(record):
-    """True for a Web Clipper card (`tur: yakala`, `arac: web-clipper`).
+def _imported_clip_note(record):
+    """True for an imported web-clipper note (`tool`/`arac: web-clipper`).
 
-    The card is third-party text for its whole life: the page title, the selection and the
-    clipped page, before and after `isle` (page text and the sections yakala writes later
-    cannot be told apart). Cards from the current template say `trust: untrusted`; this rule
-    gives cards from an older template, and rows indexed before it, the same gate.
+    Third-party clipped content stays untrusted for its whole life even when a
+    note omits an explicit `trust: untrusted` frontmatter key.
     """
-    return _marker(record.get("tur")) == "yakala" and _marker(record.get("arac")) == "web-clipper"
+    return _marker(record.get("tool")) == "web-clipper" or _marker(record.get("arac")) == "web-clipper"
 
 
 def normalize_trust_metadata(metadata, *, pairs=None):
@@ -277,7 +275,7 @@ def normalize_trust_metadata(metadata, *, pairs=None):
         return metadata, []
     entries = list(pairs) if pairs is not None else list(metadata.items())
     key = _trust_variant(entries)
-    if key is None and not _web_clipper_card(metadata):
+    if key is None and not _imported_clip_note(metadata):
         return metadata, []
     warnings = []
     if key is not None:
@@ -444,7 +442,7 @@ def sensitive_words(words):
 
 
 def sensitive_excluded(name):
-    """True when a directory name carries a kasa-class word (any position, any case/normal form)."""
+    """True when a directory name carries a sensitive-folder word (any position, any case/normal form)."""
     words = sensitive_words(re.findall(r'[^\W\d_]+', sensitive_fold(name)))
     return any(SENSITIVE_WORDS.fullmatch(word) for word in words)
 
@@ -582,7 +580,7 @@ def _untrusted(record):
         return True
     if _trust_variant(record.items()) is not None:
         return True
-    return _web_clipper_card(record)
+    return _imported_clip_note(record)
 
 
 def _allowed_statuses(statuses):
@@ -968,7 +966,7 @@ def _scope_warning(message):
 
 def _settings_bytes(path):
     """A vault settings file read as vesper.preferences.read_settings_bytes reads it: a pipe or
-    device under the name raises ValueError instead of blocking the hook. A 3.25.1 copy of that
+    device under the name raises ValueError instead of blocking the hook. An older copy of that
     module beside this one (interrupted update, rollback) lacks the reader; the file is then read
     as before."""
     try:

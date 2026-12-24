@@ -71,8 +71,6 @@ RECEIPT_HARNESSES = ("codex", "claude", "antigravity")
 # while secret_filter is off, such a request is refused before anything is read from state or
 # written if any string in it holds a recognized secret (refuse_outside_secret). Nothing is
 # masked, so a retry, duplicate or conflict compares exactly what was asked, as before.
-OUTSIDE_SECRET_COMMANDS = SOURCE_WRITE_COMMANDS + ("receipt", "checkpoint", "chat-trace", "observation")
-
 # Strict allowlist of non-secret VESPER_* runtime toggle env vars (#961).
 # Never iterate arbitrary os.environ keys or expose session/token variables here.
 ENV_OVERRIDE_VARS = (
@@ -342,13 +340,7 @@ def _in_package_container(pinned: str) -> bool:
 
 
 def _manifest_path(state: Path) -> Path:
-    new = state / "vesper-install.json"
-    legacy = state / "v3-install.json"
-    if new.is_file():
-        return new
-    if legacy.is_file():
-        return legacy
-    return new
+    return state / "vesper-install.json"
 
 
 def _sibling_state_roots(pinned: Path) -> list:
@@ -784,8 +776,6 @@ DAMAGED_REPAIRS = {
     'receipt-gaps.json': 'The next vesper.py sync rewrites this file; you may delete it from the state folder.',
     'vesper-install.json': ('Install record is unreadable; restore it from a state backup or rerun install.py '
                             'with the same vault and state.'),
-    'v3-install.json': ('Legacy install record is unreadable; restore it from a state backup or rerun install.py '
-                        'with the same vault and state.'),
     'memory.sqlite3': ('Local index is damaged and can be rebuilt from Markdown: move memory.sqlite3 in the state '
                        'folder aside as a backup, then run vesper.py sync and vesper.py sync --recover-views.'),
 }
@@ -2116,7 +2106,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     observation.add_argument("--reason", help="reject: why the user said no")
     observation.add_argument("--confirm", help="approve: the code that list shows beside the reading and quote the user said yes to")
     observation.add_argument("--all", action="store_true", help="list: also observations that have a decision")
-    learn = sub.add_parser("learn", help="Stage or inspect learning candidates before distillation (RFC #368)")
+    learn = sub.add_parser("learn", help="Stage or inspect learning candidates before distillation")
     learn.add_argument("--candidate", help="Candidate learning content text")
     learn.add_argument("--source", default="", help="Source file or note path linking to this learning")
     learn.add_argument("--scope", default=None, help="Scope of the learning: global or project name")
@@ -2126,7 +2116,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     learn.add_argument("--resolve", choices=("distilled", "discarded"), default=None,
                        help="Resolve session candidates as distilled or discarded, optionally restricted to the exact --scope")
     learn.add_argument("--all", action="store_true", help="When resolving or listing, apply across all sessions")
-    ws = sub.add_parser("workspace", help="Unified workspace registry management (RFC #368 P0-C)")
+    ws = sub.add_parser("workspace", help="Unified workspace registry management")
     ws.add_argument("action", choices=["list", "create", "inspect", "connect", "disconnect", "archive", "unarchive", "plan", "provision"],
                     nargs="?", default="list",
                     help="Workspace action to perform (default: list)")
@@ -2139,9 +2129,9 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     ws.add_argument("--source", help="Vault-relative source folder path to connect/disconnect")
     ws.add_argument("--dry-run", action="store_true", help="Preview workspace provisioning without making changes")
     ws.add_argument("--all", action="store_true", help="Include archived workspaces in listing")
-    lint_parser = sub.add_parser("lint", help="Lint vault markdown notes for broken wikilinks and orphans (RFC #368 P0-E)")
+    lint_parser = sub.add_parser("lint", help="Lint vault markdown notes for broken wikilinks and orphans")
     lint_parser.add_argument("--folder", default=None, help="Vault-relative folder to lint (default: entire vault)")
-    moc_parser = sub.add_parser("moc", help="Generate or update Obsidian Map of Content (MOC) note (RFC #368 P0-E)")
+    moc_parser = sub.add_parser("moc", help="Generate or update Obsidian Map of Content (MOC) note")
     moc_parser.add_argument("--folder", default="knowledge", help="Vault-relative folder for MOC (default: knowledge)")
     moc_parser.add_argument("--file", default="MOC.md", help="Filename of MOC (default: MOC.md)")
     return root
@@ -2286,7 +2276,6 @@ def main(argv=None, return_result=False, outside_check=True):
             sys.dont_write_bytecode = True
         # Before any index, engine or queue is opened; after the bytecode switch, since the check
         # imports runtime modules (a dry-run checkpoint must not leave a cache behind).
-        # The local web page is the owner's own door, like Yakala: it passes outside_check=False.
         inputs, policy = refuse_outside_secret(args, receipt_flags, vault, state) if outside_check else ({}, None)
 
         def request_json(filename):
@@ -3037,8 +3026,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 'truncated': sync_warning_count > 20,
             }
             if store is None:
-                result['task_completion'] = {'strict_issue_count': 0, 'strict_issues': [], 'legacy_done_count': 0,
-                                             'legacy_done': [], 'truncated': False}
+                result['task_completion'] = {'strict_issue_count': 0, 'strict_issues': [], 'truncated': False}
                 result['validity'] = {'ignored_rejection_count': 0, 'ignored_rejections': [],
                                       'rejected_dependent_count': 0, 'rejected_dependents': [],
                                       'ambiguous_rejected_link_count': 0, 'ambiguous_rejected_links': [],
@@ -3050,8 +3038,7 @@ def main(argv=None, return_result=False, outside_check=True):
                     result['task_completion'] = load_sync().reader(store).completion_health()
             except Exception as exc:
                 result['task_completion'] = {
-                    'strict_issue_count': 0, 'strict_issues': [], 'legacy_done_count': 0,
-                    'legacy_done': [], 'truncated': False,
+                    'strict_issue_count': 0, 'strict_issues': [], 'truncated': False,
                     'error': (type(exc).__name__ + ': ' + str(exc))[:240],
                 }
             # A rejection on a plain note leaves the claim in current context; sync stays healthy.

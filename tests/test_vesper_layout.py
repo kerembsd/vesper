@@ -177,44 +177,73 @@ class VesperLayoutTest(unittest.TestCase):
         self.assertEqual(save_daily_layout(self.vault, "flat"), "flat")
         self.assertEqual(read_daily_layout(self.vault), "flat")
 
-    def test_fresh_install_uses_vesper_manifest_and_version(self) -> None:
+    def test_fresh_install_uses_vesper_manifest_and_install_state_files(self) -> None:
         self._install()
         manifest_path = self.state / "vesper-install.json"
-        legacy_path = self.state / "v3-install.json"
         self.assertTrue(manifest_path.is_file(), "expected vesper-install.json")
-        self.assertFalse(legacy_path.exists(), "did not expect v3-install.json on fresh install")
+        self.assertTrue((self.state / "install-lock.sqlite3").is_file(), "expected install-lock.sqlite3")
+        self.assertTrue((self.state / "last-install.json").is_file(), "expected last-install.json")
+        for legacy in ("v3-install.json", "update-lock.sqlite3", "last-update.json", "update-journal.json"):
+            self.assertFalse((self.state / legacy).exists(), f"did not expect {legacy}")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest.get("version"), "1.0.0")
 
-    def test_legacy_manifest_migrates_atomically_on_reinstall(self) -> None:
+    def test_learn_review_json_and_human_outputs_succeed(self) -> None:
         self._install()
-        manifest_path = self.state / "vesper-install.json"
-        legacy_path = self.state / "v3-install.json"
-        manifest_path.rename(legacy_path)
-        self.assertFalse(manifest_path.exists())
-        self.assertTrue(legacy_path.is_file())
-
-        doc = _run(
-            [sys.executable, "-B", str(self.vault / "vesper.py"), "doctor", "--json"],
+        _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync"], cwd=self.vault, env=self.env)
+        js = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "learn", "--review", "--json"],
             cwd=self.vault,
             env=self.env,
         )
-        self.assertEqual(doc.returncode, 0, doc.stderr or doc.stdout)
-        doc_json = json.loads(doc.stdout)
-        self.assertTrue(doc_json["state_location"]["installed_at_effective_state"])
+        self.assertEqual(js.returncode, 0, js.stderr or js.stdout)
+        data = json.loads(js.stdout)
+        self.assertEqual(data.get("status"), "ok")
 
-        self._install()
-        self.assertTrue(manifest_path.is_file(), "expected migrated vesper-install.json")
-        self.assertFalse(legacy_path.exists(), "expected legacy v3-install.json to be removed after migration")
-
-        uninst = _run(
-            [sys.executable, "-B", str(INSTALL), "--vault", str(self.vault), "--state", str(self.state), "--uninstall"],
-            cwd=REPO_ROOT,
+        hum = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "--human", "learn", "--review"],
+            cwd=self.vault,
             env=self.env,
         )
-        self.assertEqual(uninst.returncode, 0, uninst.stderr or uninst.stdout)
-        self.assertFalse(manifest_path.exists())
-        self.assertFalse(legacy_path.exists())
+        self.assertEqual(hum.returncode, 0, hum.stderr or hum.stdout)
+        self.assertIn("Learning review:", hum.stdout)
+        self.assertNotIn("learning_review_line", hum.stdout + hum.stderr)
+
+    def test_gate_uses_english_state_files_and_cli_rejects_turkish_aliases(self) -> None:
+        self._install()
+        (self.home / ".claude").mkdir(parents=True, exist_ok=True)
+        setup = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "gate", "setup", "--client", "claude", "--json"],
+            cwd=self.vault,
+            env=self.env,
+        )
+        self.assertEqual(setup.returncode, 0, setup.stderr or setup.stdout)
+        self.assertTrue((self.state / "gate-install.json").is_file(), "expected gate-install.json")
+        self.assertTrue((self.state / "gate.lock").is_file(), "expected gate.lock")
+        for legacy in ("kapi.json", "kapi-kur.json", "kapi.lock"):
+            self.assertFalse((self.state / legacy).exists(), f"did not expect {legacy}")
+
+        for alias in ("saglik", "ara", "bagla", "durum", "kapi"):
+            res = _run(
+                [sys.executable, "-B", str(self.vault / "vesper.py"), alias],
+                cwd=self.vault,
+                env=self.env,
+            )
+            self.assertNotEqual(res.returncode, 0, f"expected Turkish alias '{alias}' to be rejected")
+
+    def test_optout_marker_protects_session_without_legacy_done_pair(self) -> None:
+        from vesper.hook_common import reminder_opt_out
+
+        folder = self.state / "receipt-reminders"
+        folder.mkdir(parents=True, exist_ok=True)
+        digest = "a" * 64
+        # Empty .done/.kdone pair is no longer treated as an opt-out
+        (folder / (digest + ".done")).write_bytes(b"")
+        (folder / (digest + ".kdone")).write_bytes(b"")
+        self.assertFalse(reminder_opt_out(folder, digest))
+        # Explicit .optout marker is respected
+        (folder / (digest + ".optout")).write_bytes(b"")
+        self.assertTrue(reminder_opt_out(folder, digest))
 
     def test_soul_md_removed_from_identity_but_user_file_preserved(self) -> None:
         from vesper import companion, companion_meta
