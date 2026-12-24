@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+._*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Editors
+.vscode/
+.idea/
+
+# Local runtime & build artifacts
+.beyin-note-write/
+release/
+tmp-brief/
+/.agent-work/
