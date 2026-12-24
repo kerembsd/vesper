@@ -1809,8 +1809,6 @@ def _is_file(path):
         return path.is_file()
     except (OSError, ValueError):
         return False
-    now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %z')
-    return f'Receipt session={session}; now={now}; '
 
 
 def project_rule_record(store, rules_project, budget=200000):

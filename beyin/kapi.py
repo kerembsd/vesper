@@ -215,7 +215,7 @@ def folder_context(vault, state, target=None):
         raise KapiError('not_linked', 'Bu klasörde geçerli bir Kapı bağı yok. beyin.py durum ile denetle.')
     import beyin.bridge as bridge
     enabled = chosen['summary'] and bridge.read_project_context(state)
-    block = project_block(vault, state, chosen) if enabled else ''
+    block = bridge.project_block(vault, state, chosen) if enabled else ''
     return {'status': 'ready' if block else ('empty' if enabled else 'disabled'),
             'project': chosen['project'], 'context': block}
 

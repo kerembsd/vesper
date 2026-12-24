@@ -63,10 +63,28 @@ def _msg(lang: str, en: str, tr: str) -> str:
     return tr if lang == "tr" else en
 
 
-def build_parser(prog: str = "beyin.py search", lang: str | None = None) -> argparse.ArgumentParser:
+class _SearchParser(argparse.ArgumentParser):
+    def __init__(self, *args, json_mode: bool = False, **kwargs) -> None:
+        self._json_mode = json_mode
+        super().__init__(*args, **kwargs)
+
+    def error(self, message: str):
+        if self._json_mode:
+            _print_json({"error": "SystemExit", "message": message}, sys.stderr)
+            raise SystemExit(2)
+        super().error(message)
+
+
+def build_parser(
+    prog: str = "beyin.py search",
+    lang: str | None = None,
+    *,
+    json_mode: bool = False,
+) -> argparse.ArgumentParser:
     resolved = detect_lang(lang)
-    parser = argparse.ArgumentParser(
+    parser = _SearchParser(
         prog=prog,
+        json_mode=json_mode,
         description=_msg(
             resolved,
             "Offline, read-only search across your local Vesper vault.",
@@ -122,7 +140,8 @@ def run_search(
 ) -> int:
     """Execute `beyin.py search` / `ara` against an existing vault and external state directory."""
     lang = detect_lang()
-    parser = build_parser(prog=prog, lang=lang)
+    json_hint = bool(force_json or "--json" in argv)
+    parser = build_parser(prog=prog, lang=lang, json_mode=json_hint)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:

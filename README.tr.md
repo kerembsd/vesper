@@ -25,7 +25,7 @@ Vesper · 1.0.0
 - **Görünmeyen motor, keskin yüzey:** Güncelleme bildirimleri yok, sorunsuz durumda uzun uyarı duvarları yok, kasa içinde `.pyc` dosyası yok. Hızlı yerel kancalar (tur başına ~66–80 ms).
 - **Kaynak bağlantılı hafıza:** Bağlam doğrudan senin Markdown notlarından çekilir, Top-K sonuçları SHA-256 ile doğrulanır, not görünürlüğü (`public` / `internal` / `private`) korunur ve doğrulanabilir oturum kayıtları (receipt) yazılır.
 - **Ezbersiz yerel arama:** Türkçe ve İngilizce için ek/kök duyarlı arama, kapalı-sınıf soru ekleri temizliği, gövde-bazlı pasaj IDF puanlaması, bağlantı yoğunluğu demasyonu ve madde listesi duyarlı pencereleme — kasa-özel tek bir kural yok.
-- **Temiz mimari:** `beyin/` altındaki 71 modülün tamamı sıkı bir DAG yapısındadır (sıfır döngüsel bağımlılık).
+- **Temiz mimari:** `beyin/` altındaki 71 Python dosyasının tamamı sıkı bir DAG yapısındadır (sıfır döngüsel bağımlılık).
 
 ---
 

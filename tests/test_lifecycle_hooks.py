@@ -204,11 +204,20 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertEqual(hook_res.returncode, 0, hook_res.stderr)
         json.loads(hook_res.stdout)
 
+        # Enable project-context before linking so kapi.link saves summary=True
+        pc = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "preferences", "--project-context", "on"], cwd=self.vault, env=self.env)
+        self.assertEqual(pc.returncode, 0, pc.stderr)
+
         # Link external repo through kapi.link with explicit test confirmation, confirm bridge serves it
         sys.path.insert(0, str(REPO_ROOT))
         from beyin import kapi
         linked = kapi.link(self.vault, self.state, ext_repo, "ExtApp", confirm=lambda *a, **kw: "yes")
         self.assertEqual(linked["status"], "linked")
+
+        # Verify `kapi baglam` invokes bridge.project_block without NameError
+        baglam = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "baglam", "--json", str(ext_repo)], cwd=self.vault, env=self.env)
+        self.assertEqual(baglam.returncode, 0, baglam.stderr)
+        self.assertIn(json.loads(baglam.stdout)["status"], ("ready", "empty"))
 
         bridge_shim = self.vault / ".claude" / "scripts" / "beyin_v3_bridge.py"
         br_res = _run(
@@ -274,6 +283,39 @@ class LifecycleHooksTest(unittest.TestCase):
         )
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(json.loads(second.stdout)["reconciled_count"], 0)
+
+    def test_pending_install_uninstall_hint_and_jev_fast_gate(self) -> None:
+        self.assertEqual(self._install().returncode, 0)
+        journal = self.state / "update-journal.json"
+        journal.write_text(json.dumps({"direction": "update", "schema": 1}), encoding="utf-8")
+        un = self._install(self.vault, self.state, "--uninstall")
+        self.assertEqual(un.returncode, 1)
+        err = json.loads(un.stderr)
+        self.assertIn("kur.py", err["message"])
+        self.assertNotIn("rollback", err["message"])
+        journal.unlink()
+
+        sys.path.insert(0, str(REPO_ROOT))
+        from beyin.fastpath import jev_auto_context_enabled
+        jev_file = self.state / "jev.json"
+        self.assertFalse(jev_auto_context_enabled(self.state))
+        jev_file.write_text(json.dumps({"mode": "off", "features": ["auto_context"]}), encoding="utf-8")
+        self.assertFalse(jev_auto_context_enabled(self.state))
+        jev_file.write_text(json.dumps({"mode": "shadow", "features": ["review"]}), encoding="utf-8")
+        self.assertFalse(jev_auto_context_enabled(self.state))
+        jev_file.write_text(json.dumps({"mode": "shadow", "features": ["auto_context"]}), encoding="utf-8")
+        self.assertTrue(jev_auto_context_enabled(self.state))
+
+        # Detached worker spawn should not emit ResourceWarning under -W default
+        hook = self.vault / ".claude" / "scripts" / "beyin_v3_hook.py"
+        res = _run(
+            [sys.executable, "-W", "default", "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", "claude"],
+            cwd=self.vault,
+            env=self.env,
+            stdin=json.dumps({"hook_event_name": "SessionStart", "session_id": "rw-1", "source": "startup"}),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("ResourceWarning", res.stderr)
 
 
 if __name__ == "__main__":

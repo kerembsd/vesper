@@ -797,7 +797,7 @@ def _client_doctor_issues(result):
     local_context = result.get('hermes_local_context')
     if isinstance(local_context, dict) and local_context.get('enabled') is False:
         add('hermes', 'yerel CLI/TUI otomatik bağlamı kapalı: bu Hermes revizyonu desteklenmiyor olabilir, '
-            'mesaj kanalları etkilenmiyor; kontrol için beyin_v3_hermes_compat.py check')
+            'mesaj kanalları etkilenmiyor')
 
     return issues
 
@@ -1029,118 +1029,221 @@ def learning_review_line(review):
             f"Kavram notuna bağlanmamış {review['pending']} farklı öğrenim beyanı var.")
 
 
-def _doctor_actionable_lines(result, py_cmd):
+def _doctor_actionable_lines(result, py_cmd, lang=None):
     """Concise, actionable issue lines matching doctor_attention_count() for the compact health card."""
+    from beyin.formatters import detect_lang
+    en = detect_lang(lang) != 'tr'
     issues = []
     if not isinstance(result, dict):
         return issues
     issues += damaged_file_lines(result)
     issues += parts_held_lines(result)
     if (result.get('pending_events') or 0) > 0:
-        issues.append(f"Bekleyen {result['pending_events']} oturum olayı var → {py_cmd} beyin.py sync")
+        issues.append(
+            f"{result['pending_events']} pending session event(s) → {py_cmd} beyin.py sync"
+            if en else
+            f"Bekleyen {result['pending_events']} oturum olayı var → {py_cmd} beyin.py sync"
+        )
     if result.get('quarantined_hook_events'):
-        issues.append(f"{result['quarantined_hook_events']} bozuk kanca kaydı karantinada (state/hook-queue/*.invalid)")
+        issues.append(
+            f"{result['quarantined_hook_events']} malformed hook event(s) quarantined (state/hook-queue/*.invalid)"
+            if en else
+            f"{result['quarantined_hook_events']} bozuk kanca kaydı karantinada (state/hook-queue/*.invalid)"
+        )
     if result.get('hook-error.json'):
-        issues.append('Son kanca çalışmasında hata kaydedildi → ayrıntı: --verbose')
+        issues.append(
+            'Error recorded on last hook run → details: --verbose'
+            if en else
+            'Son kanca çalışmasında hata kaydedildi → ayrıntı: --verbose'
+        )
     sync_bad = doctor_sync_status(result) in ('conflict', 'degraded', 'error')
     unreadable = unreadable_notes_lines(result)
     if unreadable:
         issues.append(unreadable[0] + f" → {py_cmd} beyin.py sync")
     elif sync_bad:
-        issues.append(f"Kaynak eşitlemesinde sorun var → {py_cmd} beyin.py sync")
+        issues.append(
+            f"Source sync issue detected → {py_cmd} beyin.py sync"
+            if en else
+            f"Kaynak eşitlemesinde sorun var → {py_cmd} beyin.py sync"
+        )
     privacy_spellings = privacy_spelling_count(result)
     if privacy_spellings:
-        issues.append(f"{privacy_spellings} notta standart dışı gizlilik yazımı → {py_cmd} beyin.py sync")
+        issues.append(
+            f"{privacy_spellings} note(s) use non-standard privacy spelling → {py_cmd} beyin.py sync"
+            if en else
+            f"{privacy_spellings} notta standart dışı gizlilik yazımı → {py_cmd} beyin.py sync"
+        )
     issues += missing_companion_lines(result.get('companion_sources'))
     if isinstance(result.get('hook_paths'), dict) and result['hook_paths'].get('status') == 'stale':
-        issues.append(f"Kanca yolları başka bir kuruluma işaret ediyor → {py_cmd} beyin.py hook-reconcile")
+        issues.append(
+            f"Hook paths point to another install → {py_cmd} beyin.py hook-reconcile"
+            if en else
+            f"Kanca yolları başka bir kuruluma işaret ediyor → {py_cmd} beyin.py hook-reconcile"
+        )
     if isinstance(result.get('global_bridge_paths'), dict) and result['global_bridge_paths'].get('status') == 'stale':
-        issues.append('Genel köprü yolları eski kuruluma işaret ediyor → bridge --install ile yenileyin')
+        issues.append(
+            'Global bridge paths point to an old install → run bridge --install'
+            if en else
+            'Genel köprü yolları eski kuruluma işaret ediyor → bridge --install ile yenileyin'
+        )
     pointer = result.get('antigravity_pointer') or {}
     if pointer.get('status') in ('legacy_paths', 'manual_cleanup'):
-        issues.append('Antigravity GEMINI.md içinde eski köprü bloğu var → --verbose ile ayrıntıya bakın')
+        issues.append(
+            'Legacy bridge block found in Antigravity GEMINI.md → details: --verbose'
+            if en else
+            'Antigravity GEMINI.md içinde eski köprü bloğu var → --verbose ile ayrıntıya bakın'
+        )
     omp_global = result.get('omp_global_hook') or {}
     if omp_global.get('stale'):
-        issues.append('Genel OMP kanca kopyası güncel değil')
+        issues.append('Global OMP hook copy is outdated' if en else 'Genel OMP kanca kopyası güncel değil')
     for row in result.get('katman', {}).get('degisen_yonetilen', []):
-        reason = {'deleted': 'silinmiş', 'unreadable': 'okunamadı'}.get(row.get('reason'), 'değişmiş')
-        issues.append(f"Yönetilen dosya {reason}: {plain_text(row.get('path'))}")
+        if en:
+            reason = {'deleted': 'deleted', 'unreadable': 'unreadable'}.get(row.get('reason'), 'modified')
+            issues.append(f"Managed file {reason}: {plain_text(row.get('path'))}")
+        else:
+            reason = {'deleted': 'silinmiş', 'unreadable': 'okunamadı'}.get(row.get('reason'), 'değişmiş')
+            issues.append(f"Yönetilen dosya {reason}: {plain_text(row.get('path'))}")
     if result.get('skill_conflicts'):
-        issues.append('Beceri kopyaları ayrıştı: ' + ', '.join(plain_text(x) for x in result['skill_conflicts']))
+        joined = ', '.join(plain_text(x) for x in result['skill_conflicts'])
+        issues.append(f"Skill copies diverged: {joined}" if en else f"Beceri kopyaları ayrıştı: {joined}")
     if result.get('instruction_conflicts'):
-        issues.append('Talimat dosyasında eski V2 derleyici ifadesi var → --verbose ile bakın')
+        issues.append(
+            'Instruction file contains legacy V2 compiler wording → details: --verbose'
+            if en else
+            'Talimat dosyasında eski V2 derleyici ifadesi var → --verbose ile bakın'
+        )
     if result.get('receipt_view_conflicts'):
-        issues.append(f"Oturum özeti görünümü çakışması → {py_cmd} beyin.py sync --recover-views")
+        issues.append(
+            f"Receipt view conflict → {py_cmd} beyin.py sync --recover-views"
+            if en else
+            f"Oturum özeti görünümü çakışması → {py_cmd} beyin.py sync --recover-views"
+        )
     if result.get('exclusions_error'):
-        issues.append('.beyin-exclusions.json geçersiz: ' + plain_text(result['exclusions_error']))
+        issues.append(
+            ('Invalid .beyin-exclusions.json: ' if en else '.beyin-exclusions.json geçersiz: ')
+            + plain_text(result['exclusions_error'])
+        )
     hygiene = result.get('companion_hygiene') if isinstance(result.get('companion_hygiene'), dict) else {}
     over_limit = _companion_hygiene_entries(hygiene)
     for label, _, entry, project in over_limit:
         sized = isinstance(entry.get('chars'), int) and isinstance(entry.get('limit'), int)
-        size_txt = f" ({entry['chars']}/{entry['limit']} karakter)" if sized else ''
-        action = 'arşiv notuna taşıyın' if project else f"{py_cmd} beyin.py companion-compact"
-        issues.append(f"Hafıza sınırı aşıldı: {plain_text(label)}{size_txt} → {action}")
+        if en:
+            size_txt = f" ({entry['chars']}/{entry['limit']} chars)" if sized else ''
+            action = 'move older entries to an archive note' if project else f"{py_cmd} beyin.py companion-compact"
+            issues.append(f"Memory limit exceeded: {plain_text(label)}{size_txt} → {action}")
+        else:
+            size_txt = f" ({entry['chars']}/{entry['limit']} karakter)" if sized else ''
+            action = 'arşiv notuna taşıyın' if project else f"{py_cmd} beyin.py companion-compact"
+            issues.append(f"Hafıza sınırı aşıldı: {plain_text(label)}{size_txt} → {action}")
     if not over_limit and hygiene.get('status') == 'unavailable':
-        issues.append('Hafıza hijyeni ölçülemedi')
+        issues.append('Memory hygiene could not be measured' if en else 'Hafıza hijyeni ölçülemedi')
     rules_opening = result.get('companion_rules_opening') if isinstance(result.get('companion_rules_opening'), dict) else {}
     if rules_opening.get('status') == 'clipped':
-        issues.append('Kurallar.md açılışta kırpılıyor → detayı Kurallar-Detay.md dosyasına taşıyın')
+        issues.append(
+            'Kurallar.md is clipped at opening → move details to Kurallar-Detay.md'
+            if en else
+            'Kurallar.md açılışta kırpılıyor → detayı Kurallar-Detay.md dosyasına taşıyın'
+        )
     elif rules_opening.get('status') == 'stale':
-        issues.append(f"Kurallar.md kaynak doğrulaması güncel değil → {py_cmd} beyin.py sync")
+        issues.append(
+            f"Kurallar.md source verification is stale → {py_cmd} beyin.py sync"
+            if en else
+            f"Kurallar.md kaynak doğrulaması güncel değil → {py_cmd} beyin.py sync"
+        )
     for proj in rules_opening.get('project_rules') or []:
         if isinstance(proj, dict) and proj.get('status') in ('clipped', 'stale'):
             src = plain_text(proj.get('source') or proj.get('project') or 'Kurallar.md')
-            issues.append(f"Proje {src} açılışta kırpılıyor/eski → --verbose ile bakın")
+            issues.append(
+                f"Project {src} is clipped/stale at opening → details: --verbose"
+                if en else
+                f"Proje {src} açılışta kırpılıyor/eski → --verbose ile bakın"
+            )
     opening = result.get('companion_opening') if isinstance(result.get('companion_opening'), dict) else {}
     if opening.get('status') == 'warn':
-        issues.append('Oturum açılış bütçesi kimlik dosyalarına dar geliyor → --companion-context-chars artırın')
+        issues.append(
+            'Session opening budget is tight for identity files → increase --companion-context-chars'
+            if en else
+            'Oturum açılış bütçesi kimlik dosyalarına dar geliyor → --companion-context-chars artırın'
+        )
     tc = result.get('task_completion') if isinstance(result.get('task_completion'), dict) else {}
     if tc.get('strict_issue_count') or tc.get('error'):
-        issues.append(f"Görev tamamlama kontrolünde sorun ({tc.get('strict_issue_count', 'hata')})")
+        issues.append(
+            f"Task completion check issue ({tc.get('strict_issue_count', 'error')})"
+            if en else
+            f"Görev tamamlama kontrolünde sorun ({tc.get('strict_issue_count', 'hata')})"
+        )
     val = result.get('validity') if isinstance(result.get('validity'), dict) else {}
     if val.get('ignored_rejection_count') or val.get('error'):
-        issues.append(f"Not geçerlilik kontrolünde sorun ({val.get('ignored_rejection_count', 'hata')})")
+        issues.append(
+            f"Note validity check issue ({val.get('ignored_rejection_count', 'error')})"
+            if en else
+            f"Not geçerlilik kontrolünde sorun ({val.get('ignored_rejection_count', 'hata')})"
+        )
     scopes = result.get('project_scopes') if isinstance(result.get('project_scopes'), dict) else {}
     if scopes.get('status') in ('error', 'warning'):
-        issues.append(f"Proje kapsamları (.beyin-projects.json) kontrol bekliyor → {py_cmd} beyin.py project-scope prune")
+        issues.append(
+            f"Project scopes (.beyin-projects.json) need review → {py_cmd} beyin.py project-scope prune"
+            if en else
+            f"Proje kapsamları (.beyin-projects.json) kontrol bekliyor → {py_cmd} beyin.py project-scope prune"
+        )
     ctx_fill = result.get('context_fill') if isinstance(result.get('context_fill'), dict) else {}
     if ctx_fill.get('status') == 'invalid':
-        issues.append('Bağlam doluluk ayarı geçersiz')
+        issues.append('Context-fill setting is invalid' if en else 'Bağlam doluluk ayarı geçersiz')
     jev = result.get('jev') if isinstance(result.get('jev'), dict) else {}
     if jev.get('config_valid') is False:
-        issues.append('Jev ayar dosyası (jev.json) bozuk')
+        issues.append('Jev config file (jev.json) is invalid' if en else 'Jev ayar dosyası (jev.json) bozuk')
     if jev.get('mode', 'off') != 'off' and jev.get('context_mode_notice'):
-        issues.append(f"Jev otomatik bağlam için context_mode=turn gerekir → {py_cmd} beyin.py preferences --context-mode turn")
+        issues.append(
+            f"Jev auto context requires context_mode=turn → {py_cmd} beyin.py preferences --context-mode turn"
+            if en else
+            f"Jev otomatik bağlam için context_mode=turn gerekir → {py_cmd} beyin.py preferences --context-mode turn"
+        )
     kf = result.get('knowledge_freshness') if isinstance(result.get('knowledge_freshness'), dict) else {}
     if kf.get('status') == 'unavailable':
-        issues.append('Bilgi damıtma zamanı ölçülemedi')
+        issues.append('Knowledge freshness could not be measured' if en else 'Bilgi damıtma zamanı ölçülemedi')
     references = result.get('instruction_references') if isinstance(result.get('instruction_references'), dict) else {}
     if references.get('dead_count'):
-        issues.append(f"Talimat/beceri dosyalarında {references['dead_count']} kırık bağlantı → --verbose ile bakın")
+        issues.append(
+            f"{references['dead_count']} broken link(s) in instruction/skill files → details: --verbose"
+            if en else
+            f"Talimat/beceri dosyalarında {references['dead_count']} kırık bağlantı → --verbose ile bakın"
+        )
     elif references.get('status') == 'unavailable':
-        issues.append('Talimat bağlantı denetimi tamamlanamadı')
+        issues.append('Instruction reference audit could not finish' if en else 'Talimat bağlantı denetimi tamamlanamadı')
     supersedes = result.get('supersedes') if isinstance(result.get('supersedes'), dict) else {}
     if supersedes.get('dead_count'):
-        issues.append(f"{supersedes['dead_count']} supersedes referansı hiçbir notu emekli etmiyor → --verbose ile bakın")
+        issues.append(
+            f"{supersedes['dead_count']} supersedes reference(s) retire no note → details: --verbose"
+            if en else
+            f"{supersedes['dead_count']} supersedes referansı hiçbir notu emekli etmiyor → --verbose ile bakın"
+        )
     parallel = result.get('parallel_sessions') if isinstance(result.get('parallel_sessions'), dict) else {}
     if parallel.get('valid') is False:
-        issues.append('parallel-sessions.json geçersiz')
+        issues.append('Invalid parallel-sessions.json' if en else 'parallel-sessions.json geçersiz')
     dedupe = result.get('context_dedupe') if isinstance(result.get('context_dedupe'), dict) else {}
     if dedupe.get('valid') is False:
-        issues.append('context-dedupe.json geçersiz')
+        issues.append('Invalid context-dedupe.json' if en else 'context-dedupe.json geçersiz')
     index_scope = result.get('index_exclusions') if isinstance(result.get('index_exclusions'), dict) else {}
     if index_scope.get('status') == 'unavailable' or index_scope.get('error'):
-        issues.append('İndeks kapsamı denetlenemedi')
+        issues.append('Index scope could not be checked' if en else 'İndeks kapsamı denetlenemedi')
     for loc_line in state_location_lines(result.get('state_location')):
         issues.append(loc_line)
     rle = result.get('receipt_line_endings') if isinstance(result.get('receipt_line_endings'), dict) else {}
     if rle.get('status') == 'warning':
-        issues.append('Git core.autocrlf=true: .gitattributes dosyasına "receipts/** -text" ekleyin')
+        issues.append(
+            'Git core.autocrlf=true: add "receipts/** -text" to .gitattributes'
+            if en else
+            'Git core.autocrlf=true: .gitattributes dosyasına "receipts/** -text" ekleyin'
+        )
     tracked = result.get('tracked_machine_files') if isinstance(result.get('tracked_machine_files'), dict) else {}
     if tracked.get('status') == 'warning':
-        issues.append('Git makineye özel kurulum dosyalarını izliyor (.gitignore ile hariç tutun)')
+        issues.append(
+            'Git tracks machine-local install files (exclude via .gitignore)'
+            if en else
+            'Git makineye özel kurulum dosyalarını izliyor (.gitignore ile hariç tutun)'
+        )
     elif tracked.get('status') == 'unavailable':
-        issues.append('Git kurulum dosyası kontrolü tamamlanamadı')
+        issues.append('Git install-file check could not finish' if en else 'Git kurulum dosyası kontrolü tamamlanamadı')
     return issues
 
 
@@ -1489,7 +1592,7 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
         }
         lines = [
             summary_line,
-            'Beyin ' + (installed_version or 'sürümü bilinmiyor'),
+            'Vesper ' + (installed_version or 'sürümü bilinmiyor'),
             labels.get(status, 'Sağlık kontrolü tamamlandı.'),
             'Bekleyen iş: ' + str(result.get('pending_events', 0)),
         ]

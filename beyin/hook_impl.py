@@ -1442,12 +1442,14 @@ def _prompt_lookup(store, harness, payload, query, project, limit, notice, *, ca
         # An empty turn emits no search metadata. The CLI still computes stale_count,
         # and an enabled advisor still gets its usual passage index and loose pool.
         skip_search = False
-        if store.STRICT_PASSAGES and len(query) <= 256 and not (state / 'jev.json').exists():
-            try:
-                from beyin.passage import topicless
-                skip_search = topicless(query, project)
-            except (ImportError, ValueError, OSError):
-                pass  # The normal retrieval path owns fallback and diagnostics.
+        if store.STRICT_PASSAGES and len(query) <= 256:
+            from beyin.fastpath import jev_auto_context_enabled
+            if not jev_auto_context_enabled(state):
+                try:
+                    from beyin.passage import topicless
+                    skip_search = topicless(query, project)
+                except (ImportError, ValueError, OSError):
+                    pass  # The normal retrieval path owns fallback and diagnostics.
         if not skip_search:
             from beyin.core_text import ContextDeadlineExceeded
             try:
@@ -2035,7 +2037,12 @@ def main(*, grant_origin=None, gate=None):
             except Exception:
                 pass
         inject = settings['context_mode'] == 'turn' or (settings['context_mode'] == 'session' and (event == 'SessionStart' or antigravity_compacted))
+        def _detach_child(proc):
+            if proc is not None and proc.returncode is None:
+                proc._child_created = False
+
         if not inject or args.metadata_only or (event == 'UserPromptSubmit' and is_synthetic_prompt(payload)):
+            _detach_child(process)
             print(json.dumps(reminder) if reminder else (json.dumps(response(notice)) if notice else quiet(args.harness, event)))
             return
         if event in ("SessionStart", "UserPromptSubmit"):
@@ -2043,7 +2050,7 @@ def main(*, grant_origin=None, gate=None):
             pending = False
             if fast_clean:
                 # Vault signature matches last clean sync: index is already fresh; let worker drain metadata async.
-                pass
+                _detach_child(process)
             else:
                 try:
                     if process is not None:
@@ -2053,6 +2060,7 @@ def main(*, grant_origin=None, gate=None):
                                                                  - (time.monotonic() - started))))
                 except subprocess.TimeoutExpired:
                     pending = True
+                    _detach_child(process)
                 if process is not None and not pending and process.returncode == 77:
                     sync_note = STATE_WRITE_REFUSED_NOTE
                 elif process is not None and not pending and process.returncode:
@@ -2339,8 +2347,9 @@ def main(*, grant_origin=None, gate=None):
                     store, args.harness, payload, query, project, limit, notice, cache=True,
                     deadline=started + HOOK_BUDGET, warnings=warnings)
                 # Vague continuations use current local references, not remote transcripts.
-                # Without a jev.json the provider module is never even imported.
-                if search_turn and (state / 'jev.json').exists():
+                # Without an active auto_context Jev config the provider module is never imported.
+                from beyin.fastpath import jev_auto_context_enabled
+                if search_turn and jev_auto_context_enabled(state):
                     remaining = HOOK_BUDGET - (time.monotonic() - started)
                     if remaining >= 0.8:
                         try:

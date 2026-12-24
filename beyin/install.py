@@ -1185,7 +1185,7 @@ def _install(vault, state, uninstall=False, plan_only=False, version="3.0.0", le
             if journal_path.exists():
                 pending = json.loads(journal_path.read_text(encoding="utf-8"))
                 if pending.get("direction") != "uninstall":
-                    raise ValueError("Pending installation; run installed beyin.py recover or rollback first")
+                    raise ValueError("Pending installation; re-run kur.py with the same --vault and --state to finish it")
                 updater._recover_locked(vault, state)
                 return dict(pending.get("result") or {"status": "uninstalled"}, resumed=True)
             if not manifest_path.exists():

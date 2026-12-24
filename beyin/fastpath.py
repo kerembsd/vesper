@@ -24,7 +24,12 @@ _CONFIG_FILES = (
     ".beyin-workspaces.json",
     ".beyin-parts.json",
     ".beyin-note-language.json",
-    ".beyin-index-exclusions.json",
+    ".beyin-exclusions.json",
+    ".beyin-remote.json",
+)
+_STATE_CONFIG_FILES = (
+    "index.json",
+    "index-root.json",
 )
 VAULT_SIG_FILE = "vault-sig.json"
 STAT_CACHE_FILE = "stat-cache.json"
@@ -69,7 +74,7 @@ def _mix64(data: bytes) -> int:
     return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
 
 
-def vault_signature(vault: Path | str) -> dict:
+def vault_signature(vault: Path | str, state: Path | str | None = None) -> dict:
     """Fast (~0.5-1 ms) directory signature of Markdown files and vault settings via os.scandir."""
     root = os.fspath(Path(vault).resolve())
     md_count = 0
@@ -121,6 +126,17 @@ def vault_signature(vault: Path | str) -> dict:
             pass
         except OSError:
             cfg_xor ^= 1
+    if state is not None:
+        state_root = os.fspath(Path(state).resolve())
+        for name in _STATE_CONFIG_FILES:
+            p = os.path.join(state_root, name)
+            try:
+                st = os.lstat(p)
+                cfg_xor ^= _mix64(f"SC:{name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                cfg_xor ^= 1
 
     return {
         "schema": 1,
@@ -157,7 +173,7 @@ def save_vault_signature(vault: Path | str, state: Path | str) -> None:
         state_path = Path(state)
         if state_path.is_symlink() or not state_path.is_dir():
             return
-        sig = vault_signature(vault)
+        sig = vault_signature(vault, state_path)
         sig["saved_at"] = time.time()
         _atomic_write_json(state_path / VAULT_SIG_FILE, sig)
     except OSError:
@@ -181,7 +197,7 @@ def vault_is_clean(vault: Path | str, state: Path | str, *, max_age: float = 300
         saved_at = saved.get("saved_at")
         if not isinstance(saved_at, (int, float)) or (time.time() - saved_at) > max_age:
             return False
-        cur = vault_signature(vault)
+        cur = vault_signature(vault, state_path)
         return all(saved.get(k) == cur[k] for k in ("md_count", "md_size", "md_xor", "md_sum", "dir_count", "dir_xor", "cfg_xor"))
     except (OSError, ValueError, TypeError):
         return False
@@ -272,6 +288,30 @@ def relevant(query):
     decomposed = unicodedata.normalize('NFKD', query.translate(_FOLD_TR))
     folded = ''.join(c for c in decomposed if not unicodedata.combining(c)).lower()
     return bool(_RETURNING.search(folded))
+
+
+def jev_auto_context_enabled(state: Path | str) -> bool:
+    """Fast zero-heavy-import check matching jev.auto_context's config gate.
+
+    Returns False without importing beyin.jev or beyin.secrets when jev.json is missing,
+    disabled (`mode == 'off'`), malformed, or does not enable the `auto_context` feature.
+    """
+    try:
+        path = Path(state) / "jev.json"
+        if path.is_symlink() or not path.is_file():
+            return False
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return False
+        mode = data.get("mode", "off")
+        if mode not in ("shadow", "on"):
+            return False
+        features = data.get("features")
+        if not isinstance(features, (list, tuple, set)):
+            return False
+        return "auto_context" in features
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def companion_enabled_fast(vault):

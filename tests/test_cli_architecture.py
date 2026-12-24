@@ -131,6 +131,29 @@ class CliArchitectureTest(unittest.TestCase):
             self.assertEqual(doc_tr.returncode, 0, doc_tr.stderr)
             self.assertIn("All good", doc_en.stdout)
             self.assertIn("Her şey yolunda", doc_tr.stdout)
+
+            # Actionable lines in compact doctor card follow VESPER_LANG=en
+            sys.path.insert(0, str(REPO_ROOT))
+            from beyin.entry import _doctor_actionable_lines
+            en_lines = _doctor_actionable_lines(
+                {"pending_events": 3, "companion_hygiene": {"over_limit": ["Last-Session.md"], "files": {"Last-Session.md": {"chars": 4000, "limit": 3000}}}},
+                "python3",
+                lang="en",
+            )
+            self.assertTrue(any("pending session event" in line for line in en_lines), en_lines)
+            self.assertTrue(any("Memory limit exceeded" in line for line in en_lines), en_lines)
+            self.assertFalse(any("Hafıza sınırı" in line for line in en_lines), en_lines)
+
+            # Verbose doctor uses Vesper branding (not legacy Beyin)
+            doc_verbose = _run([sys.executable, "-B", str(vault / "beyin.py"), "--human", "doctor", "--verbose"], cwd=vault, env=env_tr)
+            self.assertEqual(doc_verbose.returncode, 0, doc_verbose.stderr)
+            self.assertIn("Vesper ", doc_verbose.stdout)
+            self.assertNotIn("\nBeyin ", "\n" + doc_verbose.stdout)
+
+            # Standalone Vesper rejects --update-notifications on
+            un = _run([sys.executable, "-B", str(vault / "beyin.py"), "preferences", "--update-notifications", "on"], cwd=vault, env=env_en)
+            self.assertEqual(un.returncode, 1)
+            self.assertIn("disabled in standalone Vesper", un.stderr)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

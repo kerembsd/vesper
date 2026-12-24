@@ -1894,9 +1894,9 @@ def refuse_outside_secret(args, receipt_flags, vault, state):
     except ImportError:
         # A partial runtime cannot screen the request, so it cannot write it either.
         raise OutsideSecretRefused(
-            "refused: the secret check (beyin_v3_secrets.py) is missing from this installation, so a "
+            "refused: the secret check (beyin/secrets.py) is missing from this installation, so a "
             "write from a folder outside the vault cannot be checked; nothing was written. Reinstall "
-            "or update Beyin, or run the command from the vault folder.") from None
+            "with kur.py, or run the command from the vault folder.") from None
     found = None
     # Every flag value, --vault, --state and input file names included (named by option, never by value).
     for name, value in sorted(vars(args).items()):
@@ -2801,6 +2801,8 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['client_context_notice'] = (f"Claude Code ve Codex oturumlarinda otomatik baglam {companion.client_budget('claude', widest)} "
                                                    'karakterde tutulur: Claude Code 10.000 karakteri, Codex yaklasik 10.000 bayti '
                                                    'asan hook baglamini dosyaya tasiyip modele yalniz bir onizleme gosterir.')
+            if args.update_notifications == 'on':
+                raise ValueError('update_notifications is disabled in standalone Vesper (upstream updaters removed)')
             result['update_notifications'] = {'enabled': False, 'mode': 'standalone'}
             from beyin.bridge import read_project_context, save_project_context
             if args.project_context is not None:
@@ -3638,9 +3640,43 @@ def main(argv=None, return_result=False, outside_check=True):
             )
         elif args.command == "ingest":
             payload = read_json(args.file)
+            ingest_screens = bool(policy)
+            if not ingest_screens:
+                try:
+                    from beyin.preferences import read as read_preferences
+                    ingest_screens = bool(read_preferences(vault)["secret_filter"])
+                except (OSError, ValueError, KeyError, TypeError):
+                    ingest_screens = True
+
+            def _protect_ingest(item):
+                if not isinstance(item, dict) or not ingest_screens:
+                    return item
+                from beyin.secrets import redact as redact_secrets, refusal
+                protected = dict(item)
+
+                def _scrub(val):
+                    if isinstance(val, str):
+                        redacted, count = redact_secrets(val, state, preserve_status=True)
+                        if policy == "refuse" and count:
+                            raise OutsideSecretRefused(refusal("the text being written"))
+                        return redacted
+                    if isinstance(val, list):
+                        return [_scrub(x) for x in val]
+                    if isinstance(val, dict):
+                        return {k: _scrub(v) for k, v in val.items()}
+                    return val
+
+                for key in ("text", "title"):
+                    if isinstance(protected.get(key), str):
+                        protected[key] = _scrub(protected[key])
+                if isinstance(protected.get("facts"), dict):
+                    protected["facts"] = _scrub(protected["facts"])
+                return protected
+
             if not isinstance(payload, list):
-                result = store.ingest(payload)
+                result = store.ingest(_protect_ingest(payload))
             else:
+                payload = [_protect_ingest(record) for record in payload]
                 # Each record commits in its own transaction, so a batch used to stop at the
                 # first bad item with the earlier ones already stored and nothing saying so.
                 # Validate the whole batch before the first write and keep the failing index.
@@ -3958,7 +3994,15 @@ def main(argv=None, return_result=False, outside_check=True):
             if isinstance(session, str) and session.strip() and not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', session):
                 from beyin.parallel import receipt_session
                 session = receipt_session(session)
-            result = sync.receipt(payload["event_id"], payload["summary"],
+            if not isinstance(payload, dict):
+                raise ValueError("receipt payload must be a JSON object with event_id and summary")
+            event_id = payload.get("event_id")
+            summary = payload.get("summary")
+            if not isinstance(event_id, str) or not event_id.strip():
+                raise ValueError("receipt requires a non-empty string 'event_id'")
+            if not isinstance(summary, str) or not summary.strip():
+                raise ValueError("receipt requires a non-empty string 'summary'")
+            result = sync.receipt(event_id, summary,
                                   payload.get('refs'), harness, session=session,
                                   links=payload.get('links'), write_session=log_key,
                                   evidence=payload.get('evidence'), reason=payload.get('reason'))

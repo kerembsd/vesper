@@ -190,6 +190,61 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertEqual(ls_help.returncode, 0)
         self.assertIn("Usage: local_search.py", ls_help.stdout)
 
+        # --help works even when --vault points to a missing folder
+        ls_missing_help = _run([sys.executable, "-B", str(LOCAL_SEARCH), "--vault", str(self.tmp / "missing"), "-h"], cwd=self.tmp, env=_clean_env(self.home, lang="en"))
+        self.assertEqual(ls_missing_help.returncode, 0)
+        self.assertIn("Usage: local_search.py", ls_missing_help.stdout)
+
+        # search --json returns JSON error on invalid flags
+        bad_flag = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "search", "--json", "--client", "bogus", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+        self.assertEqual(bad_flag.returncode, 2)
+        self.assertEqual(json.loads(bad_flag.stderr)["error"], "SystemExit")
+
+    def test_fastpath_tracks_state_index_and_vault_exclusions_and_ingest_secret_filter(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT))
+        from beyin.fastpath import save_vault_signature, vault_is_clean
+
+        self.assertEqual(_run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env).returncode, 0)
+        save_vault_signature(self.vault, self.state)
+        self.assertTrue(vault_is_clean(self.vault, self.state))
+
+        for path in (
+            self.state / "index.json",
+            self.state / "index-root.json",
+            self.vault / ".beyin-exclusions.json",
+            self.vault / ".beyin-remote.json",
+        ):
+            path.write_text('{"excluded_dirs": []}\n', encoding="utf-8")
+            self.assertFalse(vault_is_clean(self.vault, self.state), f"vault_is_clean stayed True after writing {path.name}")
+            save_vault_signature(self.vault, self.state)
+            self.assertTrue(vault_is_clean(self.vault, self.state))
+
+        # ingest respects secret_filter when enabled
+        pref = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "preferences", "--secret-filter", "on"], cwd=self.vault, env=self.env)
+        self.assertEqual(pref.returncode, 0, pref.stderr)
+        fake_key = "sk-test-" + "FAKE1234567890abcdefghijklmnop"
+        ing = _run(
+            [sys.executable, "-B", str(self.vault / "beyin.py"), "--json", "ingest", "--file", "-"],
+            cwd=self.vault,
+            env=self.env,
+            stdin=json.dumps({
+                "id": "ing-sec-1",
+                "kind": "note",
+                "revision": 1,
+                "source": "knowledge/atlas-1.md",
+                "title": f"Key {fake_key}",
+                "text": f"token={fake_key}",
+                "facts": {"raw": fake_key},
+                "visibility": "internal",
+            }),
+        )
+        self.assertEqual(ing.returncode, 0, ing.stderr)
+        stored = json.loads(ing.stdout)
+        self.assertNotIn(fake_key, json.dumps(stored))
+        self.assertIn("[REDACTED]", stored["text"])
+        self.assertIn("[REDACTED]", stored["title"])
+        self.assertIn("[REDACTED]", stored["facts"]["raw"])
+
     def test_import_guard_blocks_vault_and_scripts_decoys_and_detects_shadows(self) -> None:
         marker = self.tmp / "decoy-hit"
         decoy_code = f"from pathlib import Path\nPath({str(marker)!r}).write_text('HIT')\nraise RuntimeError('decoy loaded')\n"

@@ -183,6 +183,12 @@ class WorkflowsConcurrencyTest(unittest.TestCase):
         self.assertEqual(hist.returncode, 0, hist.stderr)
         self.assertEqual(json.loads(hist.stdout), [])
 
+        # Empty / missing-field receipt returns clean ValueError (not raw KeyError)
+        bad_rc = self._beyin("--json", "receipt", "--file", "-", stdin="{}")
+        self.assertEqual(bad_rc.returncode, 1)
+        self.assertEqual(json.loads(bad_rc.stderr)["error"], "ValueError")
+        self.assertIn("event_id", json.loads(bad_rc.stderr)["message"])
+
         # session-undo plan + apply restores Original.
         plan = self._beyin("session-undo", "--session", "qa-session-0001", "--client", "claude")
         self.assertEqual(plan.returncode, 0, plan.stderr)

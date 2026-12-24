@@ -52,9 +52,9 @@ def main(argv: list[str] | None = None) -> int:
     pre.add_argument("--vault", default=None)
     known, forwarded = pre.parse_known_args(raw_argv)
 
-    if any(flag in forwarded for flag in ("-h", "--help")) and not known.vault:
-        vault = _discover_vault(None)
-        if vault is None:
+    if any(flag in forwarded for flag in ("-h", "--help")):
+        vault = _discover_vault(known.vault)
+        if vault is None or not vault.is_dir():
             print(
                 _msg(
                     "Usage: local_search.py [--vault VAULT] [--client codex|claude|antigravity] "

@@ -25,7 +25,7 @@ Vesper · 1.0.0
 - **Invisible engine, sharp surface:** No update nag banners, no diagnostic walls when healthy, and zero `.pyc` files inside your vault. Fast local hooks (~66–80 ms per turn).
 - **Source-backed memory:** Retrieval reads directly from your Markdown notes, verifies Top-K matches with SHA-256, respects note visibility (`public` / `internal` / `private`), and records verifiable session receipts.
 - **High-signal local retrieval:** Morphology-aware stemming (English and Turkish), body-based passage IDF, link-density demotion, and bullet-list-aware windowing — zero vault-specific rules.
-- **Clean architecture:** All 71 modules in `beyin/` form a strict DAG (zero circular imports).
+- **Clean architecture:** All 71 Python files in `beyin/` form a strict DAG (zero circular imports).
 
 ---
 
