@@ -222,7 +222,7 @@ def _checked_source(engine, source):
         raise ValueError('only Markdown sources are supported')
     if (folded[0] in ('tasks', 'receipts') or
             folded[:2] in (['daily', 'v3'], ['knowledge', 'v3'])):
-        raise ValueError('managed source; use the dedicated V3 command')
+        raise ValueError('managed source; use the dedicated Vesper command')
     if (folded[-1] in EXCLUDED_FILES or folded[-1].startswith('setup-') or
             any(part in EXCLUDED_DIRS for part in folded[:-1])):
         raise ValueError('configuration or excluded source rejected')

@@ -124,7 +124,7 @@ def _human(text):
     metadata, _ = parse(text)
     if (str(metadata.get('kind', '')).casefold() in ('task', 'receipt', 'receipt-index')
             or metadata.get('generated')):
-        raise ValueError('managed source; use the dedicated V3 command')
+        raise ValueError('managed source; use the dedicated Vesper command')
 
 
 def _refuse_tracked_view(engine, source):
@@ -141,7 +141,7 @@ def _refuse_tracked_view(engine, source):
             # The view keeps its own spelling: on a case-insensitive volume the folder can be Daily.
             for view, in db.execute(f'SELECT path FROM {table} WHERE path=? COLLATE NOCASE', (source,)):
                 if view == source or _same_file(engine.root / view, engine.root / source):
-                    raise ValueError('managed source; use the dedicated V3 command')
+                    raise ValueError('managed source; use the dedicated Vesper command')
 
 
 def _same_file(first, second):

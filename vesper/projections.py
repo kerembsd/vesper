@@ -1300,7 +1300,7 @@ def is_receipt_view_source(source, *, proven=False):
     A flat filename alone is never evidence: ordinary human daily notes use it too.
     Callers may prove ownership with tracking rows, generated metadata or an archive.
     """
-    return isinstance(source, str) and (source == 'knowledge/v3/outcomes.md' or
+    return isinstance(source, str) and (source in ('knowledge/outcomes.md', 'knowledge/v3/outcomes.md') or
         re.fullmatch(r'daily/v3/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md', source) is not None or
         (proven and re.fullmatch(r'daily/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md', source) is not None))
 
@@ -1428,7 +1428,7 @@ def archived_receipt_view_aliases(engine, warnings):
     also accepted; unrelated equal-content files at other paths are not.
     """
     aliases = set()
-    for root in (engine.root / 'knowledge/v3', engine.root / 'daily/v3', engine.root / 'daily'):
+    for root in (engine.root / 'knowledge', engine.root / 'knowledge/v3', engine.root / 'daily', engine.root / 'daily/v3'):
         archive_dir = root / '.archive'
         if archive_dir.is_symlink() or not archive_dir.is_dir():
             continue
@@ -1616,7 +1616,7 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
         if day is None:
             # Never invent a day from the raw text (2026-13-45); the receipt stays in recap's undated count.
             if warnings is not None:
-                warnings.append({'source': source, 'reason': 'unreadable receipt created_at; omitted from daily/v3'})
+                warnings.append({'source': source, 'reason': 'unreadable receipt created_at; omitted from daily/'})
             continue
         withheld = plan_only or event['event_id'] in protected or bool(hidden.intersection(_event_refs(event)))
         summary = WITHHELD_SUMMARY if withheld else event['summary']
@@ -1664,7 +1664,7 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
             guide = (f'Only the {OUTCOMES_LIMIT} newest receipts are listed. Older receipts remain in `receipts/`; '
                      '`python3 vesper.py recap --since YYYY-MM-DD --until YYYY-MM-DD` lists them by date.\n\n')
         header = '# Outcome source index\n\nThis index links semantic receipts. It is not an automatic knowledge compiler.\n\n'
-        desired['knowledge/v3/outcomes.md'] = render(
+        desired['knowledge/outcomes.md'] = render(
             {'generated': True, 'kind': 'receipt-index'}, header + guide + ''.join(outcomes))
     return desired
 
@@ -1989,7 +1989,7 @@ _FRONTMATTER_UPDATED = re.compile(_FRONTMATTER_KEY % '(?:updated|modified)' +
 # The Stop hook imports these, so its reminder and doctor count the same notes.
 DISTILLATION_ROOTS = ('knowledge/', 'Knowledge/')
 # Generated views and the V2 compiler seeds change without any agent distilling.
-NOT_DISTILLATION = ('knowledge/v3/', 'knowledge/index.md', 'knowledge/log.md')
+NOT_DISTILLATION = ('knowledge/outcomes.md', 'knowledge/v3/', 'knowledge/index.md', 'knowledge/log.md')
 
 
 def is_distillation_path_excluded(relative):

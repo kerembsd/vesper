@@ -1893,10 +1893,12 @@ class SyncEngine:
         folded = [part.casefold() for part in parts]
         if not source.endswith('.md'):
             raise ValueError('new semantic notes belong under notes/, knowledge/, or a project folder and must end with .md')
-        if folded[0] in ('tasks', 'receipts') or folded[:2] in (['daily', 'v3'], ['knowledge', 'v3']):
+        if (folded[0] in ('tasks', 'receipts') or
+                folded[:2] in (['daily', 'v3'], ['knowledge', 'v3']) or
+                folded == ['knowledge', 'outcomes.md']):
             raise ValueError(
                 'new semantic notes belong under notes/, knowledge/, or a project folder; '
-                'managed paths under tasks/, receipts/, daily/v3/, and knowledge/v3/ require their dedicated V3 command'
+                'managed paths under tasks/, receipts/, and generated receipt views require their dedicated Vesper command'
             )
         _refuse_configuration_source(source)
         if len(parts) >= 2 and folded[0] not in NOTE_CREATE_RESERVED_ROOTS:

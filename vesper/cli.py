@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-first CLI for the shared V3 memory foundation."""
+"""Local-first CLI for Vesper."""
 # No `from __future__` import: it would load before the path guard below. Annotations here use
 # only names that exist when the function is defined.
 import sys
@@ -1990,7 +1990,7 @@ def recap_bound(value: str):
     """argparse type of recap --since/--until: a local calendar day or an exact instant.
 
     YYYY-MM-DD returns a date; the projection compares it with each receipt's local day, the
-    day daily/v3 is named by. A full ISO 8601 timestamp must end in Z or a UTC offset and
+    day daily/YYYY-MM-DD.md is named by. A full ISO 8601 timestamp must end in Z or a UTC offset and
     returns that instant in UTC. A zone-less time is refused instead of guessed.
     """
     import re
@@ -2105,7 +2105,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
                                                 "not allowed with --since/--until")
     recap.add_argument("--limit", type=int, default=20, help="Maximum recent receipts to return (1..100)")
     recap.add_argument("--since", type=recap_bound, metavar="DATE",
-                       help="Explicit range start: YYYY-MM-DD (local calendar day, as daily/v3 is named) or an "
+                       help="Explicit range start: YYYY-MM-DD (local calendar day, as daily/YYYY-MM-DD.md is named) or an "
                             "ISO 8601 timestamp with Z or a UTC offset")
     recap.add_argument("--until", type=recap_bound, metavar="DATE",
                        help="Explicit range end, inclusive: YYYY-MM-DD covers that whole local day; without "
@@ -2117,7 +2117,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     journey.add_argument("--months", type=int, default=None,
                          help="Optional number of recent local calendar months to include (1..120)")
     journey.add_argument("--details", action="store_true", help="Show dated concept titles and first observed project/tag sources")
-    journey.add_argument("--write", action="store_true", help="Publish a private aggregate page and private MOC in knowledge/v3")
+    journey.add_argument("--write", action="store_true", help="Publish a private aggregate page and private MOC in knowledge/")
     journey.add_argument("--human", action="store_true",
                          help="Plain-language Turkish monthly summary table")
     triage = sub.add_parser("triage", help="Vault digestion report: inbox items, stale tasks/threads, and weekly knowledge summary")

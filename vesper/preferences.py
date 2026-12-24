@@ -126,7 +126,7 @@ def _daily_layout_path(vault):
 def read_daily_layout(vault):
     path = _daily_layout_path(vault)
     if not path.exists():
-        return 'v3'
+        return 'flat'
     value = _load(path)
     if (not isinstance(value, dict) or set(value) != {'schema', 'daily_layout'} or
             type(value['schema']) is not int or value['schema'] != 1 or

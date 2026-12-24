@@ -36,7 +36,7 @@ Update only files that changed. No-memory/no-tools requests override this protoc
 
 You write concept and connection notes in-session. For reusable knowledge, read `knowledge/index.md` and only the relevant concept first. Enhance an existing note or create `knowledge/concepts/<topic>.md` with summary, key points, rationale/limits, and sources (mark user statements explicitly). When saving an external source or research summary under `knowledge/concepts/`, include the user's own 1–2 sentence takeaway, application, or pushback—if it has not come up in the conversation yet, ask for it briefly instead of stockpiling passive summaries (unless the user explicitly asked for a quick, question-free save, in which case save cleanly and mark the user-takeaway section pending). Create justified links under `knowledge/connections/` only for genuine relationships; do not invent connections or force quotas. Update `knowledge/index.md` with a single line. Preserve the user's own organization. Explain contradictions and revised decisions with source and date.
 
-`daily/v3/` and `knowledge/v3/outcomes.md` are automatic receipt indexes—do not overwrite them manually, and do not launch separate models, APIs, or paid background jobs to synthesize knowledge.
+`daily/` (generated receipt entries) and `knowledge/outcomes.md` are automatic receipt indexes—do not overwrite them manually, and do not launch separate models, APIs, or paid background jobs to synthesize knowledge.
 
 ## Retrieval
 

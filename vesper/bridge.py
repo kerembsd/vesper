@@ -903,7 +903,7 @@ function lifecycle(infoOf) {
 }
 
 // OpenCode 1.x: a factory returning named hooks.
-export const BeyinV3 = async ({ client, directory } = {}) => {
+export const VesperBridge = async ({ client, directory } = {}) => {
   const core = lifecycle(async (id) => {
     let session
     try {
@@ -982,7 +982,7 @@ async function setup(ctx) {
 }
 
 // 2.x reads { id, setup }; 1.x (1.3.4+) reads { id, server } and ignores setup.
-export default { id: "vesper-bridge", server: BeyinV3, setup }
+export default { id: "vesper-bridge", server: VesperBridge, setup }
 '''
 
 

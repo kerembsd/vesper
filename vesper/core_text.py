@@ -1496,7 +1496,7 @@ def _name_expansion(word, names):
 
 
 def _dictation_aliases(vault):
-    path = vault / 'knowledge/v3/query-aliases.json'
+    path = vault / 'knowledge/query-aliases.json'
     if not path.exists():
         return {}
     if any(_path_redirected(p) for p in (path.parent.parent, path.parent, path)) or not path.is_file():

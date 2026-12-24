@@ -63,7 +63,7 @@ PARTS = (
     _part('jobs/skill-mirror', 'job', (*(root + '/skills/' for root in SKILL_ROOTS),
                                        *(root + '/.skill-backups/' for root in SKILL_ROOTS)), 'parts_file'),
     # Only the reserved view area. A flat daily filename alone never distinguishes a human note.
-    _part('jobs/receipt-gate', 'job', ('daily/v3/', 'knowledge/v3/outcomes.md'), 'parts_file'),
+    _part('jobs/receipt-gate', 'job', ('daily/', 'knowledge/outcomes.md'), 'parts_file'),
     _part('legacy/v2-runners', 'files', LEGACY_RUNNERS, 'none'),
 )
 

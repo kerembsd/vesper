@@ -738,7 +738,8 @@ def scan_knowledge_digest(vault: Path, now: float, digest_days: int = 7, state: 
     except ImportError:  # 3.25.1 projections during an interrupted update or rollback
         def is_distillation_path_excluded(relative):
             folded = relative.casefold()
-            return folded.startswith('knowledge/v3/') or folded in ('knowledge/index.md', 'knowledge/log.md')
+            return (folded.startswith('knowledge/v3/')
+                    or folded in ('knowledge/outcomes.md', 'knowledge/index.md', 'knowledge/log.md'))
     from vesper.compact import _frontmatter_end
 
     vault = Path(vault).resolve()

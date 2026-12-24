@@ -696,7 +696,9 @@ def live_details(vault, state, store, window, first_clients):
     for record in records:
         source = record['source']
         if (record['id'] in superseded or record.get('generated') or not allowed(source)
-                or source.startswith(('receipts/', 'knowledge/v3/')) or source in _NON_CONTENT_NOTES):
+                or source.startswith(('receipts/', 'knowledge/v3/'))
+                or source in ('knowledge/outcomes.md', 'knowledge/journey.md', 'knowledge/MOC.md')
+                or source in _NON_CONTENT_NOTES):
             continue
         day = next((stamp.isoformat() for field in ('created', 'created_at', 'date', 'tarih')
                     if (stamp := _verifiable_date(record.get(field))) is not None), None)
@@ -759,12 +761,12 @@ def write_journey(vault, state, result):
     from vesper.note_metadata import staged_note
     from vesper.note_fs import _unlinked, vault_locked
     keys, report = exclusions(state, vault)
-    if (report and report.get('error')) or path_excluded('knowledge/v3/journey.md', keys, root_keys(report)):
+    if (report and report.get('error')) or path_excluded('knowledge/journey.md', keys, root_keys(report)):
         raise ValueError('Journey destination is excluded or its index settings are invalid')
-    folder = vault / 'knowledge' / 'v3'
+    folder = vault / 'knowledge'
     # A fixed private MOC never advertises a private page in a shared MOC.
     pages = [('journey.md', 'page', format_human({k: result[k] for k in ('months', 'totals', 'omitted', 'opened_threads')}) + '\n'),
-             ('MOC.md', 'moc', '# Yolculuk\n\n- [[knowledge/v3/journey|Aylık kayıt sayıları]]\n')]
+             ('MOC.md', 'moc', '# Yolculuk\n\n- [[knowledge/journey|Aylık kayıt sayıları]]\n')]
     with vault_locked(vault):
         for parent in (folder.parent, folder):
             _unlinked(parent)
@@ -782,7 +784,7 @@ def write_journey(vault, state, result):
                 if original is not None and path.read_bytes() != original:
                     raise ValueError('Journey page changed during publication')
                 publish()
-        return {'status': 'ok', 'files': {f'knowledge/v3/{name}': status for name, _, _, status in targets}}
+        return {'status': 'ok', 'files': {f'knowledge/{name}': status for name, _, _, status in targets}}
 
 
 def format_human(result: dict) -> str:
