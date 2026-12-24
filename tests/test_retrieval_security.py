@@ -16,7 +16,7 @@ INSTALL = REPO_ROOT / "install.py"
 LOCAL_SEARCH = REPO_ROOT / "search" / "local_search.py"
 
 
-def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
+def _clean_env(home: Path, *, tr_locale: bool = False) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -26,8 +26,12 @@ def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["VESPER_LANG"] = lang
     env["NO_COLOR"] = "1"
+    if tr_locale:
+        env["VESPER_LANG"] = "tr"
+        env["LC_ALL"] = "tr_TR.UTF-8"
+        env["LC_MESSAGES"] = "tr_TR.UTF-8"
+        env["LANG"] = "tr_TR.UTF-8"
     return env
 
 
@@ -51,7 +55,7 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.vault = self.tmp / "vault"
         self.state = self.tmp / "state"
         self.vault.mkdir()
-        self.env = _clean_env(self.home, lang="en")
+        self.env = _clean_env(self.home)
         inst = _run([sys.executable, "-B", str(INSTALL), "--vault", str(self.vault), "--state", str(self.state)], cwd=REPO_ROOT, env=self.env)
         self.assertEqual(inst.returncode, 0, inst.stderr)
         self._seed_vault()
@@ -173,32 +177,70 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertEqual(lit.returncode, 0, lit.stderr)
         self.assertNotIn('"records":', lit.stdout)
 
-    def test_search_and_local_search_locale_en_tr(self) -> None:
-        en_help = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--help"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+    def test_search_and_local_search_always_english_under_turkish_locale(self) -> None:
+        env_en = _clean_env(self.home)
+        env_tr = _clean_env(self.home, tr_locale=True)
+
+        en_help = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--help"], cwd=self.vault, env=env_tr)
         self.assertEqual(en_help.returncode, 0)
         self.assertIn("Offline, read-only search", en_help.stdout)
 
-        tr_err = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="tr"))
+        tr_err = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=env_tr)
         self.assertEqual(tr_err.returncode, 2)
-        self.assertIn("1 ile 30 arasında", tr_err.stderr)
+        self.assertIn("between 1 and 30", tr_err.stderr)
+        self.assertNotIn("1 ile 30 arasında", tr_err.stderr)
 
-        en_err = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--limit", "0", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
-        self.assertEqual(en_err.returncode, 2)
-        self.assertIn("between 1 and 30", en_err.stderr)
-
-        ls_help = _run([sys.executable, "-B", str(LOCAL_SEARCH), "--help"], cwd=self.tmp, env=_clean_env(self.home, lang="en"))
+        ls_help = _run([sys.executable, "-B", str(LOCAL_SEARCH), "--help"], cwd=self.tmp, env=env_tr)
         self.assertEqual(ls_help.returncode, 0)
         self.assertIn("Usage: local_search.py", ls_help.stdout)
 
         # --help works even when --vault points to a missing folder
-        ls_missing_help = _run([sys.executable, "-B", str(LOCAL_SEARCH), "--vault", str(self.tmp / "missing"), "-h"], cwd=self.tmp, env=_clean_env(self.home, lang="en"))
+        ls_missing_help = _run([sys.executable, "-B", str(LOCAL_SEARCH), "--vault", str(self.tmp / "missing"), "-h"], cwd=self.tmp, env=env_en)
         self.assertEqual(ls_missing_help.returncode, 0)
         self.assertIn("Usage: local_search.py", ls_missing_help.stdout)
 
         # search --json returns JSON error on invalid flags
-        bad_flag = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json", "--client", "bogus", "atlas"], cwd=self.vault, env=_clean_env(self.home, lang="en"))
+        bad_flag = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json", "--client", "bogus", "atlas"], cwd=self.vault, env=env_en)
         self.assertEqual(bad_flag.returncode, 2)
         self.assertEqual(json.loads(bad_flag.stderr)["error"], "SystemExit")
+
+    def test_multilingual_note_creation_and_search(self) -> None:
+        tr_payload = {
+            "source": "knowledge/istanbul-plani.md",
+            "metadata": {"title": "İstanbul Planı", "visibility": "internal"},
+            "text": "# İstanbul Planı\n\nGelecek haftaki toplantılarımızda ödeme altyapısını ve önbellek stratejimizi değerlendireceğiz.\n",
+        }
+        en_payload = {
+            "source": "knowledge/cache-design.md",
+            "metadata": {"title": "Cache Design", "visibility": "internal"},
+            "text": "# Cache Design\n\nLocal SQLite indexing keeps retrieval latency low without external translation calls.\n",
+        }
+        for payload in (tr_payload, en_payload):
+            created = _run(
+                [sys.executable, "-B", str(self.vault / "vesper.py"), "note-create", "--file", "-"],
+                cwd=self.vault,
+                env=self.env,
+                stdin=json.dumps(payload),
+            )
+            self.assertEqual(created.returncode, 0, created.stderr)
+
+        sync = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "sync", "--passages"], cwd=self.vault, env=self.env)
+        self.assertEqual(sync.returncode, 0, sync.stderr)
+
+        for query, expected_source in (
+            ("istanbul toplantilar", "knowledge/istanbul-plani.md"),
+            ("odeme altyapisi", "knowledge/istanbul-plani.md"),
+            ("İstanbul önbellek", "knowledge/istanbul-plani.md"),
+            ("sqlite retrieval latency", "knowledge/cache-design.md"),
+        ):
+            res = _run(
+                [sys.executable, "-B", str(self.vault / "vesper.py"), "search", "--json", query],
+                cwd=self.vault,
+                env=self.env,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            sources = [rec["source"] for rec in json.loads(res.stdout)["records"]]
+            self.assertIn(expected_source, sources, f"query {query!r} missed {expected_source}: {sources}")
 
     def test_fastpath_tracks_state_index_and_vault_exclusions_and_ingest_secret_filter(self) -> None:
         sys.path.insert(0, str(REPO_ROOT))

@@ -27,7 +27,6 @@ def _clean_env(home: Path, *, session_id: str | None = None) -> dict[str, str]:
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["VESPER_LANG"] = "en"
     env["NO_COLOR"] = "1"
     if session_id:
         env["CLAUDE_CODE_SESSION_ID"] = session_id

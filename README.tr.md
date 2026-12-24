@@ -8,14 +8,14 @@ Notların kendi Obsidian kasanda düz Markdown olarak kalır. SQLite indeksi, `.
 
 ```text
 Vesper · 1.0.0
-● Her şey yolunda
+● All good
 
-  Kasa        my-vault
-  İstemciler  Claude Code · Codex · Antigravity  (3/3 etkin)
-  İndeks      32 not · 904 KB · güncel
-  Hafıza      sınır içinde  (Session 1,841/3,000 · Threads 2,124/8,000)
-  Bağlam      turn · 5.000 karakter · sır süzgeci açık
-  Jev         kapalı (isteğe bağlı)
+  Vault       my-vault
+  Clients     Claude Code · Codex · Antigravity  (3/3 active)
+  Index       32 notes · 904 KB · up to date
+  Memory      within limits  (Session 1,841/3,000 · Threads 2,124/8,000)
+  Context     turn · 5,000 chars · secret filter on
+  Jev         off (optional)
 ```
 
 ---
@@ -65,14 +65,12 @@ my-vault/
 
 ### Dil
 
-Vesper dil karışıklığını ve gereksiz token yükünü önlemek için tek ve sade bir kural izler:
+Vesper sistem yüzeyini tek ve sade bir dilde tutarken hafızanın doğal olarak çok dilli kalmasını sağlar:
 
-- **İngilizce çekirdek, çift dilli tetikleyiciler:** Kod, gizli yapılandırma (`.vesper-*`), yönetilen beceri gövdeleri (`skills/*.md`) ve başlangıç hafıza dosyaları temiz İngilizcedir — beceri yüklemesi başına ~%30–38 token tasarrufu sağlar — ve çift dilli EN+TR tetikleyiciler içerir.
-- **Ajanla sohbet ve notlar:** Ajanın (Claude Code, Codex veya Antigravity) otomatik olarak sohbet ettiğin dilde (ör. Türkçe) konuşur; notlarını ve `memory/*.md` başlıklarını o dilde yazar. Böylece yerel arama dil karışıklığı olmadan doğru çalışır.
-- **CLI çıktıları:** `doctor` (özet ve `--verbose`), `sync`, `search` / `ara`, `preferences` ve `companion-compact` çıktıları işletim sistemi diline (`en` varsayılan, Türkçe sistemlerde `tr`) otomatik uyum sağlar; istenirse `VESPER_LANG=en` veya `VESPER_LANG=tr` ile belirlenebilir.
+- **İngilizce sistem katmanı:** Tüm sistem talimatları, CLI çıktıları, hata mesajları, hook’lar, teknik şemalar, `--json` sözleşmeleri ve başlangıç dosya adları her zaman İngilizcedir. Arayüz dili seçimi, otomatik locale algılaması ve `VESPER_LANG` ayarı yoktur.
+- **Doğal sohbet ve hafıza:** Notların, hafıza içeriğin ve ajan yanıtların konuştuğun dili doğal olarak takip eder. Mevcut notlar asla çevrilmez.
+- **Yerleşik Türkçe ve İngilizce arama:** Türkçe ve İngilizce için ek/kök duyarlı arama, normalizasyon ve anlamlı eşleşme desteği ek çeviri çağrısı, model, bağımlılık veya çalışma zamanı yükü olmadan yerleşik olarak korunur.
 - **Farklı dilde notlar (isteğe bağlı):** Notların ile sohbet ettiğin dil farklıysa (ör. sohbet Türkçe, notlar İngilizce), boş aramalarda çeviriyle yeniden denemesi için `python3 vesper.py preferences --note-language en` tanımlayabilirsin.
-
-Makine okunur `--json` çıktıları her zaman İngilizcedir.
 
 ### Kaldırma
 

@@ -217,13 +217,13 @@ def _file_change(vault, name, item, excluded):
             # Name the exact boundary: nothing in the vault holds the clean copy to restore from.
             kept = baseline.count(b"\n")
             if not baseline.endswith(b"\n"):
-                row["hint"] = (f"Sona eklenen metni .agents/skills-local/{parts[2]}.md dosyasına taşıyın; "
-                               "bu dosyada yalnız kurulu metin kalsın.")
+                row["hint"] = (f"Move appended text to .agents/skills-local/{parts[2]}.md; "
+                               "keep only the installed text in this file.")
             elif not current[len(baseline):].strip():
-                row["hint"] = f"Sona yalnız boş satır eklenmiş; ilk {kept} satırdan sonrasını silin."
+                row["hint"] = f"Only blank lines were appended; delete lines after line {kept}."
             else:
-                row["hint"] = (f"İlk {kept} satırdan sonrasını .agents/skills-local/{parts[2]}.md dosyasına taşıyın; "
-                               f"bu dosyada yalnız ilk {kept} satır kalsın.")
+                row["hint"] = (f"Move lines after line {kept} to .agents/skills-local/{parts[2]}.md; "
+                               f"keep only the first {kept} lines in this file.")
     return row
 
 
@@ -283,13 +283,11 @@ _SCRIPT = re.compile(r"\.(?:py|pyw|sh|bash|zsh|fish|js|mjs|cjs|ts|ps1|psm1|rb|pl
 _NOT_PROGRAM = {"env", "exec", "command", "nohup", "nice", "time", "test", "&&", "||", ";", "|", "&"}
 _LABEL = re.compile(r"[\w.+@-]{1,64}")
 OTHER_HOOKS_NOTE = (
-    "Bu olaylarda Vesper kancası başka bir aracın kancasıyla birlikte çalışır; Vesper o kancalara dokunmaz. "
-    "Öbür kanca da bir hafıza motoruysa her istemde bağlam iki kez eklenir ve Stop iki kez durup iki ayrı "
-    "kayıt (receipt) ister. Seçenekler: ikisini birlikte çalıştırmak; öbür motorun bu olaylardaki "
-    "girdilerini kendiniz kaldırmak; Claude Code ya da Codex'te kasa kökündeki .vesper-parts.json dosyasında "
-    "hooks/claude ya da hooks/codex için \"off\" (Vesper kaydını kaldırır) veya \"replaced\" (kanca dosyasını "
-    "kendi dağıtıcınız yönetir) yazıp kurulumu ya da güncellemeyi yeniden çalıştırmak; Antigravity'de "
-    "Vesper kancasını harnesses/antigravity bileşenini hariç tutarak kapatmak.")
+    "On these events Vesper's hook runs alongside another tool's hook; Vesper does not modify those hooks. "
+    "If the other hook is also a memory engine, context will be injected twice per prompt and Stop will ask "
+    "for two separate receipts. Options: keep both running; remove the other engine's entries for these events; "
+    "in .vesper-parts.json at the vault root, set hooks/claude or hooks/codex to \"off\" (removes Vesper's entry) "
+    "or \"replaced\" (managed by your own dispatcher) and rerun install; for Antigravity, exclude harnesses/antigravity.")
 
 
 def _command_words(text):

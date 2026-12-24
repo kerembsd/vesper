@@ -525,15 +525,8 @@ def without_identity_protocol(text):
         next_heading = re.search(r'(?m)^## ', text[start + len('## Identity and continuity'):])
         end = start + len('## Identity and continuity') + next_heading.start() if next_heading else len(text)
         text = text[:start] + text[end:]
-    elif '## Kimlik ve ilişki sürekliliği' in text and '## Kalıcı bilgiye dönüştürme' in text:
-        start = text.index('## Kimlik ve ilişki sürekliliği')
-        end = text.index('## Kalıcı bilgiye dönüştürme', start)
-        text = text[:start] + text[end:]
-    return (text.replace('yukarıdaki Rules.md adımıyla ', '')
-            .replace('the Rules.md step above ', '')
-            .replace('Session.md, Threads.md, Journal.md, proje', 'proje')
-            .replace('Session.md, Threads.md, Journal.md, project', 'project')
-            .replace(' Hedefi paylaşılan Session kartına aktarmak istendiğinde karta `"include_goal": true` ekle.', ''))
+    return (text.replace('the Rules.md step above ', '')
+            .replace('Session.md, Threads.md, Journal.md, project', 'project'))
 
 
 def without_companion_audit(text):
@@ -546,15 +539,9 @@ def without_companion_audit(text):
             if para_end == -1 or marker.start() + start < para_end:
                 end = start + marker.start()
                 text = text[:start] + "Only inspect the notes and project rules reported by the commands above. " + text[end:]
-    elif 'Ardından companion' in text and "Frontmatter'ında" in text:
-        start = text.index('Ardından companion')
-        end = text.index("Frontmatter'ında", start)
-        text = text[:start] + "Only inspect the notes and project rules reported by the commands above. " + text[end:]
-    text = re.sub(r'(?m)^`doctor` bağlantıları .*\n|^- \*\*yanlış yerde\*\*: .*\n', '', text)
     text = re.sub(r'(?m)^`doctor` checks links .*\n|^- \*\*misplaced\*\*: .*\n', '', text)
     text = re.sub(r'`threads.stale_threads` .*?, (?=`tasks.stale_tasks`)', '', text)
-    return (text.replace('Threads, Session, Rules, ', '')
-            .replace('CLAUDE.md, companion Rules.md ve skill', 'CLAUDE.md and skills'))
+    return text.replace('Threads, Session, Rules, ', '')
 
 
 def person_template_present(vault):

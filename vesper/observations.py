@@ -455,7 +455,7 @@ def decide(engine, ident, decision, reason=None, confirm=None):
         metadata = {'kind': 'inference', 'validity': 'current', 'approved_at': now,
                     'observation_type': row['type'], 'observation_of': ident,
                     'evidence': [{'session': row['session'], 'quote': row['quote']}], 'visibility': 'internal'}
-        body = f"# {row['text']}\n\n{row['text']}\n\nKanıt: \"{row['quote']}\""
+        body = f"# {row['text']}\n\n{row['text']}\n\nEvidence: \"{row['quote']}\""
         source = note_source(ident)
         with _lock(engine.state):
             # The decision row must be able to land before the quote leaves the ledger.

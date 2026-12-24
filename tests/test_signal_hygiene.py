@@ -16,7 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
-def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
+def _clean_env(home: Path, *, tr_locale: bool = False) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -26,8 +26,12 @@ def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["VESPER_LANG"] = lang
     env["NO_COLOR"] = "1"
+    if tr_locale:
+        env["VESPER_LANG"] = "tr"
+        env["LC_ALL"] = "tr_TR.UTF-8"
+        env["LC_MESSAGES"] = "tr_TR.UTF-8"
+        env["LANG"] = "tr_TR.UTF-8"
     return env
 
 
@@ -67,8 +71,8 @@ class SignalHygieneTest(unittest.TestCase):
         self.vault = self.tmp / "vault"
         self.state = self.tmp / "state"
         self.vault.mkdir()
-        self.env_en = _clean_env(self.home, lang="en")
-        self.env_tr = _clean_env(self.home, lang="tr")
+        self.env_en = _clean_env(self.home)
+        self.env_tr = _clean_env(self.home, tr_locale=True)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -255,7 +259,7 @@ class SignalHygieneTest(unittest.TestCase):
         )
         self.assertIn("All good", card_en_8.stdout)
         self.assertNotIn("Attention", card_en_8.stdout)
-        self.assertIn("Her şey yolunda", card_tr_8.stdout)
+        self.assertIn("All good", card_tr_8.stdout)
         self.assertNotIn("Dikkat", card_tr_8.stdout)
 
         # Over soft cap (9 global + 4 scoped): single-line EN/TR Attention warning
@@ -298,9 +302,10 @@ class SignalHygieneTest(unittest.TestCase):
             cwd=self.vault,
             env=self.env_tr,
         )
-        self.assertIn("Bakmanız gereken 1 konu var", card_tr_9.stdout)
-        self.assertIn("Dikkat", card_tr_9.stdout)
-        self.assertIn("Rules.md dosyasında 9 küresel kural var (yumuşak tavan 8)", card_tr_9.stdout)
+        self.assertIn("1 item needs attention", card_tr_9.stdout)
+        self.assertIn("Attention", card_tr_9.stdout)
+        self.assertIn("Rules.md has 9 global rules (soft cap 8)", card_tr_9.stdout)
+        self.assertNotIn("küresel kural", card_tr_9.stdout)
 
         verbose_en_9 = _run(
             [sys.executable, "-B", str(self.vault / "vesper.py"), "--human", "doctor", "--verbose"],
@@ -315,7 +320,8 @@ class SignalHygieneTest(unittest.TestCase):
             cwd=self.vault,
             env=self.env_tr,
         )
-        self.assertIn("Rules.md dosyasında 9 küresel kural var (yumuşak tavan 8)", verbose_tr_9.stdout)
+        self.assertIn("Rules.md has 9 global rules (soft cap 8)", verbose_tr_9.stdout)
+        self.assertNotIn("küresel kural", verbose_tr_9.stdout)
 
     def test_session_start_thresholds_and_zero_pyc(self) -> None:
         self._install()

@@ -4,24 +4,8 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
-
-
-def _lang() -> str:
-    raw = os.environ.get("VESPER_LANG") or ""
-    if not raw:
-        for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
-            val = os.environ.get(var, "")
-            if val:
-                raw = val
-                break
-    return "tr" if raw.strip().lower().startswith("tr") else "en"
-
-
-def _msg(en: str, tr: str) -> str:
-    return tr if _lang() == "tr" else en
 
 
 def _discover_vault(explicit: str | None) -> Path | None:
@@ -56,24 +40,16 @@ def main(argv: list[str] | None = None) -> int:
         vault = _discover_vault(known.vault)
         if vault is None or not vault.is_dir():
             print(
-                _msg(
-                    "Usage: local_search.py [--vault VAULT] [--client codex|claude|antigravity] "
-                    "[--limit N] [--project NAME] [--json] [--no-color] [query ...]\n"
-                    "Note: Inside an installed vault you can also run `python3 vesper.py search [query]`.",
-                    "Kullanım: local_search.py [--vault KASA] [--client codex|claude|antigravity] "
-                    "[--limit N] [--project AD] [--json] [--no-color] [sorgu ...]\n"
-                    "Not: Kurulu kasada doğrudan `python3 vesper.py ara [sorgu]` de kullanılabilir.",
-                )
+                "Usage: local_search.py [--vault VAULT] [--client codex|claude|antigravity] "
+                "[--limit N] [--project NAME] [--json] [--no-color] [query ...]\n"
+                "Note: Inside an installed vault you can also run `python3 vesper.py search [query]`."
             )
             return 0
 
     vault = _discover_vault(known.vault)
     if vault is None or not vault.is_dir():
         print(
-            _msg(
-                "Vault not found. Specify the vault folder with --vault /path/to/vault.",
-                "Kasa bulunamadı. --vault /yol/kasa ile kasa klasörünü belirtin.",
-            ),
+            "Vault not found. Specify the vault folder with --vault /path/to/vault.",
             file=sys.stderr,
         )
         return 2
@@ -88,20 +64,14 @@ def main(argv: list[str] | None = None) -> int:
         state = Path(state_val).expanduser().resolve()
     except (OSError, ValueError, KeyError, TypeError):
         print(
-            _msg(
-                f"Invalid or missing .vesper-runtime.json ({vault}). Pass the vault path with --vault.",
-                f"Geçersiz veya eksik .vesper-runtime.json ({vault}). --vault ile kasa yolunu verin.",
-            ),
+            f"Invalid or missing .vesper-runtime.json ({vault}). Pass the vault path with --vault.",
             file=sys.stderr,
         )
         return 2
 
     if not scripts.is_dir():
         print(
-            _msg(
-                f"Installed .claude/scripts not found: {scripts}",
-                f"Kurulu .claude/scripts bulunamadı: {scripts}",
-            ),
+            f"Installed .claude/scripts not found: {scripts}",
             file=sys.stderr,
         )
         return 2
@@ -114,10 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         from vesper.search_cli import run_search
     except Exception as exc:
         print(
-            _msg(
-                f"Could not load search module: {exc}",
-                f"Arama modülü yüklenemedi: {exc}",
-            ),
+            f"Could not load search module: {exc}",
             file=sys.stderr,
         )
         return 1

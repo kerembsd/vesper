@@ -37,7 +37,6 @@ def _clean_env(home: Path) -> dict[str, str]:
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["VESPER_LANG"] = "en"
     env["NO_COLOR"] = "1"
     return env
 

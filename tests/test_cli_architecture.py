@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "install.py"
 
 
-def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
+def _clean_env(home: Path, *, tr_locale: bool = False) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -27,8 +27,12 @@ def _clean_env(home: Path, *, lang: str = "en") -> dict[str, str]:
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["VESPER_LANG"] = lang
     env["NO_COLOR"] = "1"
+    if tr_locale:
+        env["VESPER_LANG"] = "tr"
+        env["LC_ALL"] = "tr_TR.UTF-8"
+        env["LC_MESSAGES"] = "tr_TR.UTF-8"
+        env["LANG"] = "tr_TR.UTF-8"
     return env
 
 
@@ -107,7 +111,7 @@ class CliArchitectureTest(unittest.TestCase):
             text = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("beyin_v3_import_guard.py", text, rel)
 
-    def test_cli_locale_leading_flags_and_disabled_commands(self) -> None:
+    def test_cli_english_only_under_turkish_locale_and_leading_flags(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="vesper-test-cli-"))
         try:
             home = tmp / "home"
@@ -115,8 +119,8 @@ class CliArchitectureTest(unittest.TestCase):
             vault = tmp / "vault"
             state = tmp / "state"
             vault.mkdir()
-            env_en = _clean_env(home, lang="en")
-            env_tr = _clean_env(home, lang="tr")
+            env_en = _clean_env(home)
+            env_tr = _clean_env(home, tr_locale=True)
             self.assertEqual(
                 _run([sys.executable, "-B", str(INSTALL), "--vault", str(vault), "--state", str(state)], cwd=REPO_ROOT, env=env_en).returncode,
                 0,
@@ -129,42 +133,54 @@ class CliArchitectureTest(unittest.TestCase):
             self.assertEqual(v2.returncode, 0, v2.stderr)
             self.assertEqual(json.loads(v1.stdout), json.loads(v2.stdout))
 
-            # Disabled commands work with leading --vault / --json and respect locale
+            # Disabled commands work with leading --vault / --json and stay English under Turkish locale
             for cmd in ("update", "rollback", "recover"):
-                res_en = _run([sys.executable, "-B", str(vault / "vesper.py"), "--vault", str(vault), cmd], cwd=tmp, env=env_en)
+                res_en = _run([sys.executable, "-B", str(vault / "vesper.py"), "--vault", str(vault), cmd], cwd=tmp, env=env_tr)
                 self.assertEqual(res_en.returncode, 2)
                 self.assertIn("disabled", res_en.stderr)
-                res_tr = _run([sys.executable, "-B", str(vault / "vesper.py"), "--vault", str(vault), "--json", cmd], cwd=tmp, env=env_tr)
-                self.assertEqual(res_tr.returncode, 2)
-                self.assertEqual(json.loads(res_tr.stderr)["error"], "UnsupportedCommand")
+                self.assertNotIn("devre dışı", res_en.stderr)
+                res_json = _run([sys.executable, "-B", str(vault / "vesper.py"), "--vault", str(vault), "--json", cmd], cwd=tmp, env=env_tr)
+                self.assertEqual(res_json.returncode, 2)
+                self.assertEqual(json.loads(res_json.stderr)["error"], "UnsupportedCommand")
 
             # health / saglik alias must not rewrite option values like `--project health`
             opt = _run([sys.executable, "-B", str(vault / "vesper.py"), "health", "--project", "health"], cwd=vault, env=env_en)
             self.assertNotIn("--project doctor", opt.stderr)
 
-            # human EN vs TR doctor card
+            # Compact doctor card stays English even under Turkish locale + VESPER_LANG=tr
             doc_en = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "health"], cwd=vault, env=env_en)
             doc_tr = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "saglik"], cwd=vault, env=env_tr)
             self.assertEqual(doc_en.returncode, 0, doc_en.stderr)
             self.assertEqual(doc_tr.returncode, 0, doc_tr.stderr)
             self.assertIn("All good", doc_en.stdout)
-            self.assertIn("Her şey yolunda", doc_tr.stdout)
+            self.assertIn("All good", doc_tr.stdout)
+            self.assertNotIn("Her şey yolunda", doc_tr.stdout)
 
-            # Actionable lines in compact doctor card follow VESPER_LANG=en
+            # Actionable lines in compact doctor card are always English
             sys.path.insert(0, str(REPO_ROOT))
             from vesper.entry import _doctor_actionable_lines
             en_lines = _doctor_actionable_lines(
                 {"pending_events": 3, "companion_hygiene": {"over_limit": ["Session.md"], "files": {"Session.md": {"chars": 4000, "limit": 3000}}}},
                 "python3",
-                lang="en",
             )
             self.assertTrue(any("pending session event" in line for line in en_lines), en_lines)
             self.assertTrue(any("Memory limit exceeded" in line for line in en_lines), en_lines)
             self.assertFalse(any("Hafıza sınırı" in line for line in en_lines), en_lines)
 
-            # Verbose doctor uses Vesper branding (not legacy Beyin)
+            # Sync, preferences, companion-compact, and verbose doctor stay English under Turkish locale
+            for args in (
+                ["--human", "sync"],
+                ["--human", "preferences"],
+                ["--human", "companion-compact", "--dry-run"],
+                ["--human", "doctor", "--verbose"],
+            ):
+                res = _run([sys.executable, "-B", str(vault / "vesper.py"), *args], cwd=vault, env=env_tr)
+                self.assertEqual(res.returncode, 0, f"{args}: {res.stderr}")
+                self.assertNotIn("Her şey yolunda", res.stdout)
+                self.assertNotIn("Otomatik kontrol", res.stdout)
+                self.assertNotIn("Eşitleme tamam", res.stdout)
+                self.assertNotIn("karakter", res.stdout)
             doc_verbose = _run([sys.executable, "-B", str(vault / "vesper.py"), "--human", "doctor", "--verbose"], cwd=vault, env=env_tr)
-            self.assertEqual(doc_verbose.returncode, 0, doc_verbose.stderr)
             self.assertIn("Vesper ", doc_verbose.stdout)
             self.assertNotIn("\nBeyin ", "\n" + doc_verbose.stdout)
 
@@ -174,6 +190,17 @@ class CliArchitectureTest(unittest.TestCase):
             self.assertIn("disabled in standalone Vesper", un.stderr)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_no_ui_language_switching_in_code(self) -> None:
+        forbidden = ("VESPER_LANG", "detect_lang")
+        offenders: list[str] = []
+        for d in ("vesper", "search"):
+            for path in sorted((REPO_ROOT / d).rglob("*.py")):
+                text = path.read_text(encoding="utf-8")
+                matched = [tok for tok in forbidden if tok in text]
+                if matched:
+                    offenders.append(f"{path.relative_to(REPO_ROOT)}: {matched}")
+        self.assertEqual(offenders, [], f"UI language switching leftovers found: {offenders}")
 
     def test_no_legacy_beyin_internal_tokens(self) -> None:
         tokens = (
@@ -210,7 +237,7 @@ class CliArchitectureTest(unittest.TestCase):
             vault = tmp / "vault"
             state = tmp / "state"
             vault.mkdir()
-            env_en = _clean_env(home, lang="en")
+            env_en = _clean_env(home)
             self.assertEqual(
                 _run([sys.executable, "-B", str(INSTALL), "--vault", str(vault), "--state", str(state)], cwd=REPO_ROOT, env=env_en).returncode,
                 0,

@@ -65,14 +65,12 @@ Runtime scripts and managed skills live in hidden folders: `.agents/skills/{vesp
 
 ### Language
 
-Vesper follows one clean rule so you never have to fight language bleed or waste context tokens:
+Vesper keeps system surfaces simple and predictable in one language while letting your memory stay naturally multilingual:
 
-- **English core, bilingual triggers:** Code, hidden configuration (`.vesper-*`), managed skill bodies (`skills/*.md`), and starter memory files are written in clean English — saving ~30–38% tokens per skill load — with bilingual EN+TR skill triggers.
-- **Agent conversation & notes:** Your AI agent (Claude Code, Codex, or Antigravity) automatically speaks and writes your notes and `memory/*.md` headings in your conversation language (e.g., Turkish), keeping local retrieval accurate without language bleed.
-- **CLI output:** `doctor` (compact and `--verbose`), `sync`, `search`, `preferences`, and `companion-compact` automatically adapt to your OS locale (`en` by default, `tr` on Turkish locales) and can be overridden anytime with `VESPER_LANG=en` or `VESPER_LANG=tr`.
+- **English system layer:** All system instructions, CLI outputs, error messages, hooks, technical schemas, `--json` contracts, and starter filenames are always in English — with no UI language selection, automatic locale detection, or `VESPER_LANG` setting.
+- **Natural conversation & memory:** Your notes, memory content, and agent replies naturally follow the language you speak. Existing notes are never auto-translated.
+- **Built-in Turkish & English search:** Morphology-aware normalization, stemming, and matching for both Turkish and English stay built in with zero extra translation calls, models, dependencies, or runtime overhead.
 - **Cross-language notes (optional):** If your notes are in a different language than the one you chat in, set `python3 vesper.py preferences --note-language <code>` (e.g. `en`) so empty searches retry with translated terms.
-
-All machine-readable `--json` contracts are always in English.
 
 ### Uninstall
 

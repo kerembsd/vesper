@@ -644,15 +644,15 @@ def _similar_rule(engine, source, original, updated, edits=None):
             count, = db.execute(count_of, (source, key)).fetchone()
             if hint is None or score > hint['similarity']:
                 hint = {'existing': gone, 'similarity': round(score, 3), 'count': count,
-                        'suggestion': 'Eski satır bu düzenlemede değiştirildi; tekrar sayısı yeni yazıma taşındı.'}
+                        'suggestion': 'The old line was replaced in this edit; repetition count moved to the new wording.'}
         if hint is None and best is not None:
             score, existing, line = best
             row = db.execute(count_of, (source, hashlib.sha256(existing.encode()).hexdigest())).fetchone()
             hint = {'existing': existing, 'similarity': round(score, 3), 'count': row[0] if row else 1,
-                    'suggestion': ('Aynı kural yeniden yazıldı; tekrar sayısı arttı.' if existing == line else
-                                   'Benzer bir kural var; sayı değişmedi. Yeni kural eskisini tersine '
-                                   'çeviriyorsa eskisini aynı düzenlemede yeni yazımla değiştirin; aynı '
-                                   'kuralın tekrarıysa ikisini birleştirin; ikisi de geçerliyse ikisini bırakın.')}
+                    'suggestion': ('The same rule was written again; repetition count increased.' if existing == line else
+                                   'A similar rule already exists; count unchanged. If the new rule reverses '
+                                   'the old one, replace the old line in the same edit; if it repeats it, '
+                                   'merge both; if both still apply, keep both.')}
     return hint
 
 

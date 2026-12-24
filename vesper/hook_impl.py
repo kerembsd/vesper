@@ -1380,9 +1380,9 @@ def _opening_parts(vault, state, harness, session):
     if not held or not _first_warning(state, harness, session, 'parts-held'):
         return enabled, ''
     # Never echo parser errors or values from the vault into a client message.
-    reason = 'okunamadı' if switches['error'] else 'içinde tanınmayan değer var'
+    reason = 'could not be read' if switches['error'] else 'contains unrecognized values'
     names = ', '.join(entry['name'] for entry in held)
-    gate = ' Otomatik receipt kontrolü durdu.' if any(
+    gate = ' Automatic receipt gate is paused.' if any(
         entry['name'] == 'jobs/receipt-gate' for entry in held) else ''
     return enabled, (f'Vesper: .vesper-parts.json {reason}. Pending decisions: {names}.{gate} '
                      'Fix the file and verify with vesper.py doctor.')
@@ -2002,7 +2002,7 @@ def main(*, grant_origin=None, gate=None):
                         result = dict(reminder or {})
                         message = f'Vesper: observed edits to {count} file(s) in the vault this turn.'
                         if 'systemMessage' in result:
-                            message += ' İş kaydı yazılmadı. Ajana hatırlatıldı.'
+                            message += ' No receipt was written. Reminded the agent.'
                         result['systemMessage'] = message
                         reminder = result
             except Exception:

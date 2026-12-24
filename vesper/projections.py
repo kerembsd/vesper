@@ -550,7 +550,8 @@ def _receipt_harness(event):
     return fields
 
 
-EXTERNAL_REASON_PREFIX = 'Kasa dışı iş gerekçesi: '
+EXTERNAL_REASON_PREFIX = 'External work reason: '
+_LEGACY_EXTERNAL_REASON_PREFIX = 'Kasa dışı iş gerekçesi: '
 
 
 def external_work_reason(event):
@@ -560,8 +561,10 @@ def external_work_reason(event):
             or event.get('refs') != ['receipts/' + hashlib.sha256(ident.encode()).hexdigest() + '.md']):
         return None
     first, separator, _ = summary.partition('\n\n')
-    if separator and first.startswith(EXTERNAL_REASON_PREFIX):
-        return first[len(EXTERNAL_REASON_PREFIX):].strip() or None
+    if separator:
+        for prefix in (EXTERNAL_REASON_PREFIX, _LEGACY_EXTERNAL_REASON_PREFIX):
+            if first.startswith(prefix):
+                return first[len(prefix):].strip() or None
     return None
 
 

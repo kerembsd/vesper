@@ -43,10 +43,10 @@ _CLOSED_STATUSES = frozenset({
     'archived', 'arsivlendi',
 })
 
-_STATUS_TR = {
-    'waiting': 'beklemede',
-    'blocked': 'engelli',
-    'inbox': 'henüz planlanmadı',
+_STATUS_LABELS = {
+    'waiting': 'waiting',
+    'blocked': 'blocked',
+    'inbox': 'unplanned',
 }
 
 _TR_CASE = str.maketrans({'I': 'ı', 'İ': 'i'})
@@ -105,9 +105,9 @@ def evidence_counts(receipts):
 
 
 def evidence_sentence(counts):
-    labels = [('verified', 'yazımı gözlendi'), ('partial', 'kısmen gözlendi'),
-              ('claim_only', 'yalnızca beyan'), ('external', 'kasa dışı iş'), ('unknown', 'kanıt durumu bilinmiyor')]
-    return 'Gösterilen iş kayıtlarında kaynak değişikliği: ' + ', '.join(
+    labels = [('verified', 'write observed'), ('partial', 'partially observed'),
+              ('claim_only', 'claim only'), ('external', 'external work'), ('unknown', 'evidence unknown')]
+    return 'Source changes in shown work records: ' + ', '.join(
         f'{counts[status]} {label}' for status, label in labels if counts.get(status)) + '.'
 
 
@@ -560,33 +560,33 @@ def collect_daily_summary(
 
 def _format_session_line(session: dict, *, multi_day: bool) -> str:
     if session.get('all_withheld'):
-        summary_text = 'Kaynakları doğrulanamayan oturum özeti gizlendi'
+        summary_text = 'Session summary withheld because sources could not be verified'
     else:
         summary_text = '; '.join(session.get('summaries') or [])
         if session.get('withheld_count'):
-            summary_text = f'{summary_text}; ayrıca bir kayıt gizlendi' if summary_text else 'Bir kayıt gizlendi'
+            summary_text = f'{summary_text}; 1 entry withheld' if summary_text else '1 entry withheld'
 
     evidence_parts = []
     refs = session.get('refs') or []
     if refs:
         shown = ', '.join(refs[:3])
         if len(refs) > 3:
-            shown += f' ve {len(refs) - 3} kaynak daha'
-        evidence_parts.append(f'dayanak: {shown}')
+            shown += f' and {len(refs) - 3} more'
+        evidence_parts.append(f'refs: {shown}')
     missing = int(session.get('missing_refs') or 0)
     if missing > 0:
-        evidence_parts.append(f'{missing} kaynak dosyası bulunamıyor')
+        evidence_parts.append(f'{missing} source file(s) missing')
     private = int(session.get('private_refs') or 0)
     if private > 0:
-        evidence_parts.append(f'{private} özel kaynak gizlendi')
+        evidence_parts.append(f'{private} private source(s) hidden')
     links_count = int(session.get('links_count') or 0)
     if links_count > 0:
-        evidence_parts.append(f'{links_count} dış bağlantı')
+        evidence_parts.append(f'{links_count} external link(s)')
     if not evidence_parts:
-        evidence_parts.append('ek kaynak bağlantısı belirtilmedi')
+        evidence_parts.append('no additional source links specified')
 
     evidence_text = '; '.join(evidence_parts)
-    prefix = f"{session['day']} tarihinde: " if multi_day and session.get('day') else ''
+    prefix = f"On {session['day']}: " if multi_day and session.get('day') else ''
     body = f'{prefix}{summary_text}'
     if body and body[-1] in '.!?':
         return f'- {body} ({evidence_text[0].upper()}{evidence_text[1:]}.)'
@@ -597,16 +597,16 @@ def _format_unreadable_line(item: dict) -> str:
     source = plain_text(item.get('source', ''))
     kind = item.get('kind', 'unreadable')
     if kind == 'conflict_markers':
-        return f'- "{source}" dosyasında çözülmemiş birleştirme çakışması var; dosyayı açıp çakışma işaretlerini temizleyin.'
+        return f'- "{source}" has unresolved merge conflict markers; open the file and clear them.'
     if kind == 'encoding':
-        return f'- "{source}" dosyası bozuk metin kodlaması nedeniyle okunamadı; dosyayı UTF-8 olarak yeniden kaydedin.'
+        return f'- "{source}" could not be read due to invalid text encoding; re-save it as UTF-8.'
     if kind == 'frontmatter':
-        return f'- "{source}" notunun üst bilgi bölümü okunamadı; dosyayı açıp başındaki "---" alanını düzeltin.'
+        return f'- "{source}" has unreadable frontmatter; open it and fix the leading "---" block.'
     if kind == 'sync_copy':
-        return f'- "{source}" dosyası eşitleme kopyası gibi görünüyor; asıl notla karşılaştırıp fazlalık olanı silin.'
+        return f'- "{source}" looks like a sync conflict copy; compare with the original and delete the duplicate.'
     if kind == 'receipt_view':
-        return f'- "{source}" özet görünümünde elle yapılmış değişiklikler korundu; dosyayı kontrol edip gerekirse yenileyin.'
-    return f'- "{source}" notu okunamadı; dosyayı açıp biçimini ve içeriğini kontrol edin.'
+        return f'- Manual edits in receipt view "{source}" were preserved; review and regenerate if needed.'
+    return f'- "{source}" could not be read; open the file and check its format and contents.'
 
 
 def _format_over_limit_line(item: dict) -> str:
@@ -615,75 +615,75 @@ def _format_over_limit_line(item: dict) -> str:
     limit = int(item.get('limit') or 0)
     if item.get('kind') == 'rules':
         return (
-            f'- "{path}" kural dosyası açılış sınırını aşıyor ({chars} karakter, sınır {limit} karakter); '
-            'uzun açıklamaları ayrı bir nota taşıyıp kuralları kısaltın.'
+            f'- Rules file "{path}" exceeds the opening limit ({chars} chars, limit {limit}); '
+            'move long details into a separate note and shorten the rules.'
         )
     return (
-        f'- "{path}" dosyası önerilen uzunluğu aşıyor ({chars} karakter, sınır {limit} karakter); '
-        'eski kayıtları silmeden arşive taşımak için ajanınızdan dosyayı sıkıştırmasını isteyin.'
+        f'- "{path}" exceeds the recommended length ({chars} chars, limit {limit}); '
+        'ask your agent to compact it so older entries move to the archive without deleting anything.'
     )
 
 
 def format_human(result: dict) -> str:
-    """Render the plain-language Turkish daily summary with three clear headings."""
+    """Render the plain-language English daily summary with three clear headings."""
     summary = result.get('daily_summary') if isinstance(result.get('daily_summary'), dict) else result
     days = int(summary.get('days') or 1)
 
-    # 1. Bugün yapılanlar / Son N günde yapılanlar
-    done_heading = '## Bugün yapılanlar' if days == 1 else f'## Son {days} günde yapılanlar'
+    # 1. Done today / Done in the last N days
+    done_heading = '## Done today' if days == 1 else f'## Done in the last {days} days'
     done_lines = [done_heading]
     if summary.get('write_evidence'):
         done_lines.append(evidence_sentence(summary['write_evidence']))
     sessions = summary.get('sessions') or []
     if sessions:
-        done_lines.append('Oturum özetleri ajanların kayıtlarına dayanır. Bağımsız olarak doğrulanmamıştır.')
+        done_lines.append('Session summaries are based on agent records and are not independently verified.')
         for session in sessions:
             done_lines.append(_format_session_line(session, multi_day=days > 1))
     elif summary.get('partial'):
-        done_lines.append('Kaynaklar eksik olduğu için oturum kayıtlarının tamamı kontrol edilemedi.')
+        done_lines.append('Some sources are missing, so not all session records could be checked.')
     else:
         if days == 1:
-            done_lines.append('Bugün kaydedilmiş bir oturum özeti bulunmuyor.')
+            done_lines.append('No session summary recorded today.')
         else:
-            done_lines.append(f'Son {days} günde kaydedilmiş bir oturum özeti bulunmuyor.')
+            done_lines.append(f'No session summary recorded in the last {days} days.')
 
     if summary.get('truncated_receipts'):
         shown = int(summary.get('shown_receipts') or len(sessions))
         total = int(summary.get('total_receipts') or shown)
         remaining = max(0, total - shown)
         if remaining > 0:
-            done_lines.append(f'En güncel {shown} kayıt gösterildi; toplam {total} kayıttan {remaining} kayıt daha bulunuyor.')
+            done_lines.append(f'Showing the {shown} most recent record(s); {remaining} more of {total} total.')
     undated = int(summary.get('undated_omitted') or 0)
     if undated > 0:
-        done_lines.append(f'Tarihi okunamayan {undated} eski kayıt bu özete dahil edilmedi.')
+        done_lines.append(f'{undated} older record(s) with unreadable dates were omitted.')
     missing_sources = int(summary.get('missing_source_omitted') or 0)
     if missing_sources > 0:
-        done_lines.append(f'Dosyası artık bulunmayan {missing_sources} eski kayıt bu listede yer almadı.')
+        done_lines.append(f'{missing_sources} older record(s) whose files no longer exist were omitted.')
 
-    # 2. Bekleyenler
-    pending_lines = ['## Bekleyenler']
+    # 2. Pending
+    pending_lines = ['## Pending']
 
     for item in summary.get('thread_nexts') or []:
         topic = plain_text(item.get('topic', ''))
         step = plain_text(item.get('next', ''))
         if topic and step:
-            pending_lines.append(_ensure_period(f'- Açık konu "{topic}" için sıradaki adım: {step}'))
+            pending_lines.append(_ensure_period(f'- Next step for open thread "{topic}": {step}'))
 
     open_tasks = summary.get('open_tasks') or []
     for task in open_tasks[:MAX_OPEN_TASKS_SHOWN]:
         title = plain_text(task.get('title', ''))
-        st_label = _STATUS_TR.get(task.get('status', ''), '')
+        st_label = _STATUS_LABELS.get(task.get('status', ''), '')
         st_part = f' ({st_label})' if st_label else ''
         if task.get('due_today'):
-            due_part = ' (son tarih: bugün)'
+            due_part = ' (due: today)'
         elif task.get('due_date'):
-            due_part = f" (son tarih: {plain_text(task['due_date'])})"
+            due_part = f" (due: {plain_text(task['due_date'])})"
         else:
             due_part = ''
-        pending_lines.append(f'- Açık görev: "{title}"{st_part}{due_part}.')
+        pending_lines.append(f'- Open task: "{title}"{st_part}{due_part}.')
     if len(open_tasks) > MAX_OPEN_TASKS_SHOWN:
         extra = len(open_tasks) - MAX_OPEN_TASKS_SHOWN
-        pending_lines.append(f'- Ayrıca {extra} açık görev daha bulunuyor.')
+        pending_lines.append(f'- {extra} more open task(s).')
 
     inbox = summary.get('inbox') or {}
     inbox_count = int(inbox.get('count') or 0)
@@ -691,33 +691,33 @@ def format_human(result: dict) -> str:
     if inbox_count > 0:
         if len(inbox_folders) == 1:
             row = inbox_folders[0]
-            folder_name = plain_text(row.get('folder', 'gelen kutusu'))
+            folder_name = plain_text(row.get('folder', 'inbox'))
             oldest = row.get('oldest_days')
-            age_part = f' (en eskisi {int(oldest)} gün önce eklendi)' if isinstance(oldest, int) and oldest > 0 else ''
-            pending_lines.append(f'- Gelen kutusunda ({folder_name}) işlenmeyi bekleyen {inbox_count} not var{age_part}.')
+            age_part = f' (oldest added {int(oldest)} day(s) ago)' if isinstance(oldest, int) and oldest > 0 else ''
+            pending_lines.append(f'- {inbox_count} note(s) waiting in inbox ({folder_name}){age_part}.')
         elif len(inbox_folders) > 1:
-            parts = ', '.join(f"{plain_text(r.get('folder', ''))}: {int(r.get('notes', 0))} not" for r in inbox_folders[:5])
-            pending_lines.append(f'- Gelen kutusunda toplam {inbox_count} işlenmemiş not bekliyor ({parts}).')
+            parts = ', '.join(f"{plain_text(r.get('folder', ''))}: {int(r.get('notes', 0))}" for r in inbox_folders[:5])
+            pending_lines.append(f'- {inbox_count} unprocessed note(s) waiting in inbox ({parts}).')
         else:
-            pending_lines.append(f'- Gelen kutusunda işlenmeyi bekleyen {inbox_count} not var.')
+            pending_lines.append(f'- {inbox_count} note(s) waiting in inbox.')
 
     overdue_tasks = summary.get('overdue_tasks') or []
     if summary.get('threads_unavailable'):
-        pending_lines.append('Açık konular kontrol edilemedi.')
+        pending_lines.append('Open threads could not be checked.')
     if summary.get('tasks_unavailable'):
-        pending_lines.append('Görevlerin tamamı kontrol edilemedi.')
+        pending_lines.append('Not all tasks could be checked.')
     if inbox.get('scan_error'):
-        pending_lines.append('Gelen kutusunun tamamı kontrol edilemedi.')
+        pending_lines.append('Inbox could not be checked completely.')
     if summary.get('partial'):
-        pending_lines.append('Bazı kaynaklar okunamadığı için bekleyen işler eksik olabilir.')
+        pending_lines.append('Some sources could not be read, so pending items may be incomplete.')
     if len(pending_lines) == 1:
         if overdue_tasks:
-            pending_lines.append('Bekleyen başka bir konu, görev ya da gelen kutusu notu görünmüyor; geciken görevler aşağıda listelendi.')
+            pending_lines.append('No other pending threads, tasks, or inbox notes; overdue tasks are listed below.')
         else:
-            pending_lines.append('Şu an bekleyen bir açık konu, görev ya da gelen kutusu notu görünmüyor.')
+            pending_lines.append('No pending threads, tasks, or inbox notes.')
 
-    # 3. Sizden beklenen
-    attention_lines = ['## Sizden beklenen']
+    # 3. Needs your attention
+    attention_lines = ['## Needs your attention']
     attention_count = 0
 
     unreadable = summary.get('unreadable_notes') or []
@@ -726,7 +726,7 @@ def format_human(result: dict) -> str:
         attention_count += 1
     if len(unreadable) > MAX_UNREADABLE_SHOWN:
         extra = len(unreadable) - MAX_UNREADABLE_SHOWN
-        attention_lines.append(f'- Okunamayan {extra} not daha var; dosyaların biçimini kontrol edin.')
+        attention_lines.append(f'- {extra} more unreadable note(s); check their formatting.')
 
     for item in summary.get('over_limit_files') or []:
         attention_lines.append(_format_over_limit_line(item))
@@ -737,31 +737,31 @@ def format_human(result: dict) -> str:
         due_date = plain_text(task.get('due_date', ''))
         days_overdue = int(task.get('days_overdue') or 0)
         attention_lines.append(
-            f'- "{title}" görevinin son tarihi {due_date} idi ({days_overdue} gün geçti); '
-            'görevi tamamlayın ya da yeni bir son tarih belirleyin.'
+            f'- Task "{title}" was due on {due_date} ({days_overdue} day(s) overdue); '
+            'complete it or set a new due date.'
         )
         attention_count += 1
     if len(overdue_tasks) > MAX_OVERDUE_TASKS_SHOWN:
         extra = len(overdue_tasks) - MAX_OVERDUE_TASKS_SHOWN
-        attention_lines.append(f'- Son tarihi geçmiş {extra} görev daha var; tarihlerini gözden geçirin.')
+        attention_lines.append(f'- {extra} more overdue task(s); review their due dates.')
 
     if inbox.get('scan_error'):
-        attention_lines.append('- Gelen kutusu klasörlerinden biri okunamadı; klasör izinlerini kontrol edip özeti yeniden çalıştırın.')
+        attention_lines.append('- One of the inbox folders could not be read; check permissions and rerun recap.')
         attention_count += 1
 
     if summary.get('partial') and not unreadable:
-        attention_lines.append('Bazı kaynaklar okunamadı. Özet eksik olabilir.')
+        attention_lines.append('Some sources could not be read. Summary may be incomplete.')
         attention_count += 1
 
     if summary.get('limits_unavailable'):
-        attention_lines.append('Dosya uzunluklarının tamamı kontrol edilemedi.')
+        attention_lines.append('Not all file length limits could be checked.')
         attention_count += 1
     if summary.get('tasks_unavailable'):
-        attention_lines.append('Geciken görevlerin tamamı kontrol edilemedi.')
+        attention_lines.append('Not all overdue tasks could be checked.')
         attention_count += 1
 
     if attention_count == 0:
-        attention_lines.append('Şu an müdahale etmeniz gereken bir sorun görünmüyor.')
+        attention_lines.append('Nothing needs your attention right now.')
 
     sections = ['\n'.join(done_lines), '\n'.join(pending_lines), '\n'.join(attention_lines)]
     return '\n\n'.join(sections)
