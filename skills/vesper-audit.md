@@ -36,6 +36,8 @@ Assign one class per finding:
 - **contradicting**: two rules or notes conflict on the same topic (e.g., `memory/Rules.md` vs. `projects/<project>/Rules.md`).
 - **broken link**: target does not exist in the vault.
 - **misplaced**: a single-project rule sits verbatim in `memory/Rules.md`.
+- **bloated / stale rule**: `memory/Rules.md` exceeds the 8-rule global soft cap, uses a long ban list where a concrete example would work better, or retains an outdated/one-off rule that no longer fits current work.
+- **unannotated external summary**: a note under `knowledge/concepts/` summarizes an external article, video, or research source without the user's own 1–2 sentence takeaway, application, or pushback.
 - **unrecorded**: an explicit decision stated in this session is missing from all sources.
 - **forgotten open end**: old date with no clear owner or next step.
 - **unverifiable**: no local source available to confirm.

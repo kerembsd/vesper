@@ -20,6 +20,10 @@ LIMIT_RANGE = (1000, 200000)
 DEFAULT_DIRECTORY = 'memory'
 
 
+GLOBAL_RULE_SOFT_CAP = 8
+GLOBAL_RULE_SESSION_CAP = 12
+
+
 STARTERS = {
     'Core.md': (
         '# Core\n\n'
@@ -27,15 +31,21 @@ STARTERS = {
         '## Working Together\n'
         'Not yet personalized. Learn how the user prefers to be addressed, their focus areas, '
         'and expectations through conversation. Never invent unknown history.\n\n'
+        '## How I Think & Decide\n'
+        '- **Rejection criteria:** What makes you immediately dismiss an idea, approach, or recommendation.\n'
+        '- **Taste & voice anchors:** Concrete examples of tone, style, or craft you want matched—not long ban lists.\n'
+        '- **Known blind spots:** Recurring patterns you want pushed back on or sanity-checked.\n\n'
         '## Durable Preferences\n'
         'Record preferences the user states explicitly, along with their source.\n'
     ),
     'Rules.md': (
         '# Rules\n\n'
-        'No corrections recorded yet. Save each explicit correction with its date in one or two lines; '
-        'keep conditions, exceptions, and links to detail intact. Place project-specific rules in '
-        '`projects/<project>/Rules.md` and leave a single `[scope: <project>]` pointer here. '
-        'Do not turn temporary requests into permanent rules.\n'
+        'No corrections recorded yet. Apply the 2-strike gate: do not turn a one-off correction into a '
+        'permanent rule unless the user explicitly asks for one or repeats it. Keep universal rules to '
+        f'at most {GLOBAL_RULE_SOFT_CAP} concise items (1–2 dated lines each), preserving conditions, '
+        'exceptions, and links to detail; prefer concrete positive examples over long ban lists. When '
+        'at cap, merge duplicates or move project-specific rules to `projects/<project>/Rules.md`, '
+        'leaving a single `[scope: <project>]` pointer here.\n'
     ),
     'Session.md': (
         '# Session\n\n'
@@ -490,6 +500,59 @@ def rule_scopes(rule_text):
                 if cleaned and cleaned not in ('global', 'genel', 'all', 'herkes'):
                     scopes.add(cleaned)
     return scopes
+
+
+def count_rules(text):
+    """Count top-level global vs. scoped rule items in Rules.md.
+
+    Ignores YAML frontmatter and fenced code blocks. Multi-line rule items carry any
+    [scope: ...] / [kapsam: ...] tag appearing on continuation lines; rules with a
+    project scope are counted as scoped pointers and excluded from global_rules.
+    """
+    if not text:
+        return {'global_rules': 0, 'scoped_rules': 0, 'total': 0}
+    body = text.replace('\r\n', '\n').replace('\r', '\n').removeprefix('\ufeff')
+    if body.startswith('---') and body.find('---', 3) >= 0:
+        front = FRONTMATTER.match(body)
+        if front:
+            body = body[front.end():]
+    global_count = 0
+    scoped_count = 0
+    fence = None
+    in_rule = False
+    current_scopes = set()
+
+    def flush():
+        nonlocal global_count, scoped_count, in_rule, current_scopes
+        if in_rule:
+            if current_scopes:
+                scoped_count += 1
+            else:
+                global_count += 1
+            in_rule = False
+            current_scopes = set()
+
+    for line in body.split('\n'):
+        match = FENCE.match(line)
+        if fence:
+            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not line[match.end():].strip():
+                fence = None
+            continue
+        if match:
+            fence = match[1]
+            continue
+        if RULE.match(line):
+            flush()
+            in_rule = True
+            current_scopes = set(rule_scopes(line))
+        elif in_rule:
+            stripped = line.lstrip(' \t')
+            if not stripped or MD_HEADING.match(stripped):
+                flush()
+            else:
+                current_scopes.update(rule_scopes(line))
+    flush()
+    return {'global_rules': global_count, 'scoped_rules': scoped_count, 'total': global_count + scoped_count}
 
 
 def headings(text, level, *, lf_only=False):

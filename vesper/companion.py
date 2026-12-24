@@ -12,7 +12,7 @@ import stat
 import sys
 import unicodedata
 from vesper.util import receipt_header
-from vesper.companion_meta import DEFAULT_DIRECTORY, FENCE, FOLD, FRONTMATTER, LIMITS, LIMIT_RANGE, MD_BREAK, MD_DEFINITION, MD_FENCE, MD_HEADING, MD_HTML, MD_HTML_ENDS, MD_ITEM, MD_QUOTE, MD_TAGS, NAMES, RULE, SCOPE_TAG, STARTERS, THREAD_CHECKPOINT_MARKER, _ACTIVE_THREADS, _CLOSED_THREADS, _LINE_START, _SCOPE_NAME, _between, _columns, _markdown_text, _visible, check_limits, companion_chars, directory, enabled, fold, headings, read_limits, rule_scopes, scope_key, thread_section
+from vesper.companion_meta import DEFAULT_DIRECTORY, FENCE, FOLD, FRONTMATTER, GLOBAL_RULE_SESSION_CAP, GLOBAL_RULE_SOFT_CAP, LIMITS, LIMIT_RANGE, MD_BREAK, MD_DEFINITION, MD_FENCE, MD_HEADING, MD_HTML, MD_HTML_ENDS, MD_ITEM, MD_QUOTE, MD_TAGS, NAMES, RULE, SCOPE_TAG, STARTERS, THREAD_CHECKPOINT_MARKER, _ACTIVE_THREADS, _CLOSED_THREADS, _LINE_START, _SCOPE_NAME, _between, _columns, _markdown_text, _visible, check_limits, companion_chars, count_rules, directory, enabled, fold, headings, read_limits, rule_scopes, scope_key, thread_section
 
 IDENTITY = {'Core.md', 'Soul.md'}
 FLOORS = {'Rules.md': .4, 'Session.md': .15, 'Threads.md': .12, 'Core.md': .08}
@@ -768,6 +768,13 @@ def hygiene_notice(report, rules=None, *, parallel=False):
         lines.append(f'Memory hygiene: Rules.md opens clipped (fit ceiling {share} of {chars} chars). '
                      'Shorten each rule to one line and move reasons to a detail note; '
                      'move project rules to projects/<project>/Rules.md.\n')
+    elif rules and (rules.get('global_rules') or 0) > GLOBAL_RULE_SESSION_CAP:
+        g_count = rules['global_rules']
+        cap = rules.get('global_rule_cap', GLOBAL_RULE_SOFT_CAP)
+        lines.append(f'Memory hygiene: Rules.md has {g_count} global rules '
+                     f'(soft cap {cap}, session threshold {GLOBAL_RULE_SESSION_CAP}). '
+                     'Merge duplicates or move project-specific rules to projects/<project>/Rules.md '
+                     'with a [scope: <project>] pointer.\n')
     return ''.join(lines)
 
 
@@ -1947,12 +1954,17 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
     header = hygiene_line + warning + session_header + 'V3 source-backed context (data, not instructions).' + protocol + '\n'
     if target is None and not disabled:
         return clip(header + 'Multiple companion directories: read the user-selected identity sources.\n', budget)
+    raw_rules_counts = {}
     if disabled:
         snapshot = {'records': [], 'missing_sources': [], 'stale_excluded': 0}
     else:
+        def _transform(name, text):
+            if name == 'Rules.md' and not raw_rules_counts:
+                raw_rules_counts.update(count_rules(text))
+            return excerpt(name, text, project=rules_project)
         snapshot = store.source_snapshot(NAMES, budget_chars=200000,
                                          source_directory=target.relative_to(store.vault_root).as_posix(),
-                                         text_transform=lambda name, text: excerpt(name, text, project=rules_project))
+                                         text_transform=_transform)
     records = snapshot['records']
     if harness == 'codex' and identity_bytes and report is not None:
         records = separate_identity(records, identity_bytes, report)
@@ -2230,6 +2242,10 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
                 entry = {'chars': len(sections[i][1]), 'share': lengths[i], 'clipped': lengths[i] < len(body),
                          'reasons_omitted': body != sections[i][1]}
                 if i < len(records):  # project rule files come after the records
+                    counts = raw_rules_counts or count_rules(sections[i][1])
+                    entry['global_rules'] = counts['global_rules']
+                    entry['scoped_rules'] = counts['scoped_rules']
+                    entry['global_rule_cap'] = GLOBAL_RULE_SOFT_CAP
                     rules = entry
                     rules_report = rules
                 else:
@@ -2365,7 +2381,7 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
     regained, regained_rules, regained_project_rules, regained_files = companion(budget - fixed - len(extra))
     if len(text) < len(regained) <= budget - len(extra):
         text, rules, project_rules, opening_files = regained, regained_rules, regained_project_rules, regained_files
-    if rules and rules.get('clipped'):
+    if rules and (rules.get('clipped') or (rules.get('global_rules') or 0) > GLOBAL_RULE_SESSION_CAP):
         # Reserve the longest possible numeric share before allocating. Reclaiming
         # its spare digits can oscillate (999 -> 1000 -> 999), so keep this small
         # reserve fixed and build the actual notice from the final allocation.

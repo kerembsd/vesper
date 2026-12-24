@@ -689,6 +689,41 @@ def repeated_rules(store, vault, state, *, with_evidence=False):
     return matched
 
 
+def _is_main_companion_rules(engine, source):
+    """True only for the vault's main companion Rules.md, never project-scoped Rules.md."""
+    if Path(source).name != 'Rules.md':
+        return False
+    try:
+        from vesper.companion_meta import directory
+        target = directory(engine.root)
+        if target is None or target.is_symlink():
+            return False
+        return (engine.root / source).resolve() == (target / 'Rules.md').resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _rule_budget_warning(engine, source, text):
+    """Non-blocking soft-cap advisory when global rules in main Rules.md exceed GLOBAL_RULE_SOFT_CAP."""
+    if not _is_main_companion_rules(engine, source):
+        return None
+    from vesper.companion_meta import GLOBAL_RULE_SOFT_CAP, count_rules
+    counts = count_rules(text)
+    if counts['global_rules'] <= GLOBAL_RULE_SOFT_CAP:
+        return None
+    return {
+        'global_rules': counts['global_rules'],
+        'cap': GLOBAL_RULE_SOFT_CAP,
+        'scoped_pointers': counts['scoped_rules'],
+        'hint': (
+            f"memory/Rules.md has {counts['global_rules']} global rules "
+            f"(soft cap {GLOBAL_RULE_SOFT_CAP}). Merge duplicates, prefer concrete examples "
+            'over long ban lists, or move project-specific rules to '
+            'projects/<project>/Rules.md with a [scope: <project>] pointer.'
+        ),
+    }
+
+
 def _apply(engine, request, committed, finalize=None):
     from vesper.util import _hash
     from vesper.note_metadata import staged_note
@@ -869,6 +904,13 @@ def _apply(engine, request, committed, finalize=None):
                 similar = change = None
             if similar:
                 written_details['similar_rule'] = similar
+        if Path(source).name == 'Rules.md':
+            try:
+                budget = _rule_budget_warning(engine, source, text)
+            except Exception:
+                budget = None  # Optional local diagnostics cannot invalidate a committed write.
+            if budget:
+                written_details['rule_budget'] = budget
         if idempotency_file:
             _seal_idempotency(idempotency_file, written_details, fingerprint, written_details)
         if change:

@@ -643,6 +643,22 @@ def parts_held_lines(result):
     return lines
 
 
+def _rules_over_soft_cap(rules_opening):
+    """True when main companion Rules.md exceeds GLOBAL_RULE_SOFT_CAP global rules."""
+    if not isinstance(rules_opening, dict):
+        return False
+    if rules_opening.get('status') in ('off', 'preferences_invalid', 'context_off', 'no_rules', 'unavailable', 'stale'):
+        return False
+    count = rules_opening.get('global_rules')
+    if not isinstance(count, int) or isinstance(count, bool):
+        return False
+    cap = rules_opening.get('global_rule_cap')
+    if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+        from vesper.companion_meta import GLOBAL_RULE_SOFT_CAP
+        cap = GLOBAL_RULE_SOFT_CAP
+    return count > cap
+
+
 def doctor_attention_count(result):
     """Count distinct actionable items needing user attention in a doctor report.
 
@@ -700,6 +716,8 @@ def doctor_attention_count(result):
         count += 1
     rules_opening = result.get('companion_rules_opening') if isinstance(result.get('companion_rules_opening'), dict) else {}
     if rules_opening.get('status') in ('clipped', 'stale'):
+        count += 1
+    if _rules_over_soft_cap(rules_opening):
         count += 1
     for proj in rules_opening.get('project_rules') or []:
         if isinstance(proj, dict) and proj.get('status') in ('clipped', 'stale'):
@@ -1222,6 +1240,17 @@ def _doctor_actionable_lines(result, py_cmd, lang=None):
             f"Rules.md source verification is stale → {py_cmd} vesper.py sync"
             if en else
             f"Rules.md kaynak doğrulaması güncel değil → {py_cmd} vesper.py sync"
+        )
+    if _rules_over_soft_cap(rules_opening):
+        g_count = rules_opening['global_rules']
+        cap = rules_opening.get('global_rule_cap')
+        if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+            from vesper.companion_meta import GLOBAL_RULE_SOFT_CAP
+            cap = GLOBAL_RULE_SOFT_CAP
+        issues.append(
+            f"Rules.md has {g_count} global rules (soft cap {cap}) → merge or move project rules to projects/<project>/Rules.md"
+            if en else
+            f"Rules.md dosyasında {g_count} küresel kural var (yumuşak tavan {cap}) → birleştirin veya proje kurallarını projects/<proje>/Rules.md dosyasına taşıyın"
         )
     for proj in rules_opening.get('project_rules') or []:
         if isinstance(proj, dict) and proj.get('status') in ('clipped', 'stale'):
@@ -1769,8 +1798,9 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                 installed_version=installed_version,
                 vault_name=vault_name,
                 attention_count=attention_count,
-                issue_lines=_doctor_actionable_lines(result, py_cmd) if attention_count > 0 else (),
+                issue_lines=_doctor_actionable_lines(result, py_cmd, lang='en' if en else 'tr') if attention_count > 0 else (),
                 use_color=use_color,
+                lang='en' if en else 'tr',
             )
         if en:
             summary_line = (
@@ -2078,6 +2108,17 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                     lines.append('Açılışta gerekli birkaç maddeyi <!-- beyin:pin --> ile işaretleyebilirsiniz.')
             if rules_opening.get('pinned_omitted'):
                 lines.append(pinned_overflow(rules_opening['pinned_omitted']))
+        if _rules_over_soft_cap(rules_opening):
+            g_count = rules_opening['global_rules']
+            cap = rules_opening.get('global_rule_cap')
+            if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+                from vesper.companion_meta import GLOBAL_RULE_SOFT_CAP
+                cap = GLOBAL_RULE_SOFT_CAP
+            lines.append(
+                f'Rules.md dosyasında {g_count} küresel kural var (yumuşak tavan {cap}): '
+                'benzerleri birleştirin, uzun yasak listeleri yerine somut örnek tercih edin '
+                'veya tek projeye ait kuralları projects/<proje>/Rules.md dosyasına taşıyıp [scope: <proje>] işaretçisi bırakın.'
+            )
         for proj in rules_opening.get('project_rules') or []:
             source = plain_text(proj.get('source') or proj.get('project') or 'Rules.md')
             if proj.get('status') == 'stale':
