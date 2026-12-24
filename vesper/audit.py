@@ -553,27 +553,27 @@ def _evaluate_pair(a: dict, b: dict, threshold: float, min_shared: int) -> dict 
         finding_type = 'status_contradiction'
         severity = 'warning'
         recom = (
-            f"Eski kayittaki durum ('{conflict['older_term']}') yeni kayitta ('{conflict['newer_term']}') "
-            f"olarak degismis gorunuyor. Eski kaydi tarihsel (supersedes veya status: archived) olarak "
-            f"isaretlemeyi ya da guncel durumu tek kaynakta toplamayi degerlendir."
+            f"The older note's status ('{conflict['older_term']}') appears to have changed in the newer note "
+            f"('{conflict['newer_term']}'). Consider marking the older note as historical "
+            f"(supersedes or status: archived) or consolidating current status in a single source."
         )
     elif overlap >= 0.80 and jaccard >= 0.30 and vocab_ratio <= 3.0:
         finding_type = 'near_duplicate'
         severity = 'warning' if overlap >= 0.85 else 'info'
         pct = int(round(overlap * 100))
         recom = (
-            f"Iki kayit buyuk olcude ortusuyor (%{pct}). Ayri not acmak yerine '{older['path']}' "
-            f"kaydini guncellemek veya yeni bulgulari mevcut nota eklemek baglam yukunu azaltabilir."
+            f"Both notes overlap substantially ({pct}%). Consider updating '{older['path']}' "
+            f"or adding new findings there instead of creating a separate note to reduce context load."
         )
     elif jaccard >= 0.20 and vocab_ratio <= 4.0:
         finding_type = 'substantial_overlap'
         severity = 'info'
         pct = int(round(overlap * 100))
-        novel_str = ', '.join(f"'{w}'" for w in novel_sample[:4]) if novel_sample else 'ek kavramlar'
+        novel_str = ', '.join(f"'{w}'" for w in novel_sample[:4]) if novel_sample else 'additional concepts'
         recom = (
-            f"Notlar ortak bir konuyu paylasiyor (%{pct} ortusme). Yeni not {novel_str} gibi ek kavramlar "
-            f"iceriyor; bagimsiz bir dogrulama veya ayri bir deneme amaci tasimiyorsa iki notu birbirine "
-            f"baglamayi ([[link]]) veya tek kaynakta birlestirmeyi degerlendir."
+            f"Notes share a common topic ({pct}% overlap). The newer note introduces {novel_str}; "
+            f"unless it serves as an independent verification or separate experiment, consider linking "
+            f"them ([[link]]) or consolidating into one source."
         )
     else:
         return None

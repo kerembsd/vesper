@@ -655,9 +655,9 @@ def hook_limit_notice(vault, state, payload, harness=None):
 
     SessionStart already reports it; without this the agent that wrote the card learns it only
     in the next session. Only edited companion handoff files are measured, so any other write
-    costs no read. Same harness gate as the word-cap signal (claude, codex, pi, antigravity).
+    costs no read. Same harness gate as the word-cap signal (claude, codex, antigravity).
     """
-    if harness is not None and harness not in ('claude', 'codex', 'pi', 'antigravity'):
+    if harness is not None and harness not in ('claude', 'codex', 'antigravity'):
         return ''
     if payload.get('hook_event_name') != 'PostToolUse':
         return ''
@@ -1017,8 +1017,9 @@ def rule_starts(text):
     return starts
 
 
-LATEST_RULES = '<!-- beyin:rules-order=latest -->'
-PINNED_RULE = re.compile(r'<!--\s*beyin:pin\s*-->', re.I)
+LATEST_RULES = '<!-- vesper:rules-order=latest -->'
+_LEGACY_LATEST_RULES = '<!-- beyin:rules-order=latest -->'
+PINNED_RULE = re.compile(r'<!--\s*(?:vesper|beyin):pin\s*-->', re.I)
 ITEM_FENCE = re.compile(r'^[ \t]*(`{3,}|~{3,})(.*)$')
 INLINE_RUN = re.compile(r'`+')
 
@@ -1238,7 +1239,7 @@ def ends(text, budget, *, rules_report=None, repeated=None):
         gap = max(gap, widest, key=len)
     keep = budget - len(gap)
     items = [text[rules[i]:rules[i + 1] if i + 1 < total else len(text)] for i in range(total)]
-    if total and text.startswith(LATEST_RULES + '\n'):
+    if total and (text.startswith(LATEST_RULES + '\n') or text.startswith(_LEGACY_LATEST_RULES + '\n')):
         if keep < 0:
             return CLIP_MARKER.strip()[:budget]
         pins = _pinned(items, keep, repeated)

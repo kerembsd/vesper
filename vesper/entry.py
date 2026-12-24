@@ -963,35 +963,6 @@ def missing_companion_lines(report):
             '. Session start cannot load these files; restore from backup or recreate them.']
 
 
-def update_conflict_text(message):
-    """Human-readable installer conflict summary: every blocked file and the next step (#995)."""
-    if not isinstance(message, str) or not message.startswith(('Reinstall conflict', 'Unmanaged file conflict')):
-        return None
-    rows, unmanaged = [], False
-    for part in message.split('. Nothing was changed', 1)[0].split('; '):
-        if part.startswith('Reinstall conflict: managed file changed ') and part.endswith(')'):
-            path, _, case = part[len('Reinstall conflict: managed file changed '):-1].rpartition(' (')
-            rows.append('  - ' + plain_text(path) + (' (deleted)' if case == 'deleted' else ' (modified)'))
-        elif part.startswith('Unmanaged file conflict '):
-            unmanaged = True
-            rows.append('  - ' + plain_text(part[len('Unmanaged file conflict '):]) + ' (not in install manifest)')
-        else:
-            return None
-    lines = ['Update stopped; nothing in the vault was changed. Files differing from the installed version:', *rows,
-             'If you added custom text to a skill, move it to .agents/skills-local/<skill-name>.md; '
-             'run vesper.py doctor --verbose to see which lines were added. '
-             'Once all managed files match the installed version, rerun the update.']
-    if unmanaged:
-        lines.append('Move unmanaged files outside the vault; the update will install its own copy in place.')
-    return '\n'.join(lines)
-
-
-def learning_review_line(review):
-    return (f"Reviewed {review['reviewed']} receipts from the last 7 days. "
-            f"Learned line missing in {review['missing_label']} receipt(s), empty in {review['empty_label']}. "
-            f"{review['pending']} distinct learning claim(s) not yet linked to a concept note.")
-
-
 def _doctor_actionable_lines(result, py_cmd):
     """Concise, actionable issue lines matching doctor_attention_count() for the compact health card."""
     issues = []
@@ -1115,8 +1086,6 @@ def _doctor_actionable_lines(result, py_cmd):
 def human_result(result, command, installed_version=None, *, verbose=False, vault_name=None, elapsed_ms=None, use_color=False):
     status = result.get('status', '')
     if result.get('error'):
-        if command == 'update' and update_conflict_text(result.get('message')):
-            return update_conflict_text(result['message'])
         result = with_recovery_hint(result)
         return ('Operation failed: ' + str(result.get('message', result['error'])) +
                 ('\n' + ascii_text(result['hint']) if result.get('hint') else ''))
@@ -1222,7 +1191,6 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                  'Auto context: ' + prefs['context_mode'],
                  'Context limit: ' + str(prefs['context_chars']) + ' chars',
                  'Secret filter: ' + ('on' if prefs['secret_filter'] else 'off (CLI note/task/receipt/checkpoint writes reject detected secrets; web capture and ingest-server are outside this scope)'),
-                 'Update notifications: ' + ('on' if result.get('update_notifications', {}).get('effective') else 'off'),
                  'Project session-start context: ' + ('on' if result.get('project_context') == 'on' else 'off')]
         if result.get('note_language'):
             lines.append('Note language: ' + plain_text(result['note_language']))
@@ -1677,7 +1645,7 @@ def _vault_root():
     if _VAULT_ROOT is not None:
         return _VAULT_ROOT
     here = Path(__file__).resolve()
-    if here.parent.name == 'beyin' and len(here.parents) >= 4 and here.parents[1].name == 'scripts' and here.parents[2].name == '.claude':
+    if here.parent.name == 'vesper' and len(here.parents) >= 4 and here.parents[1].name == 'scripts' and here.parents[2].name == '.claude':
         return here.parents[3]
     return here.parent
 
@@ -2047,7 +2015,7 @@ def main(argv=None):
                 # A result human_result cannot shape (history returns a list) prints as the JSON
                 # the captured path below shows, not as a failed command.
                 styled_output = False
-                message = ('Islem tamamlanamadi; ayrinti icin ayni komutu --json ile calistir.' if code
+                message = ('Command failed; rerun the same command with --json for details.' if code
                            else json.dumps(result, ensure_ascii=True, indent=2))
         else:
             from contextlib import redirect_stdout, redirect_stderr
@@ -2070,7 +2038,7 @@ def main(argv=None):
                 )
             except (ValueError, TypeError, AttributeError):
                 styled_output = False
-                message = 'Islem tamamlanamadi; ayrinti icin ayni komutu --json ile calistir.' if code else value.strip()
+                message = 'Command failed; rerun the same command with --json for details.' if code else value.strip()
         print_human(message, sys.stderr if code else sys.stdout, styled=styled_output and not code)
         return code
     except Exception as exc:

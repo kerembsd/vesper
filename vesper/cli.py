@@ -1898,10 +1898,9 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
                           help="Repeat threshold in tokens for context-fill reminder (default 75000)")
     settings.add_argument("--secret-filter", choices=("on", "off"))
     settings.add_argument("--daily-layout", choices=("flat", "v3", "off"),
-                          help="Vault-wide receipt views (default v3, off disables them); applied by the next sync")
+                          help="Vault-wide receipt views (default flat, off disables them); applied by the next sync")
     settings.add_argument("--person-template", choices=("seed", "off"),
                           help="seed: create templates/person.md on install; off (default): skip it (existing file kept)")
-    settings.add_argument("--update-notifications", choices=("on", "off"))
     settings.add_argument("--session-chars", type=int, help="Hygiene limit for Session.md; 0 turns it off")
     settings.add_argument("--last-session-chars", dest="session_chars", type=int, help=argparse.SUPPRESS)
     settings.add_argument("--threads-chars", type=int, help="Hygiene limit for Threads.md; 0 turns it off")
@@ -2509,7 +2508,7 @@ def main(argv=None, return_result=False, outside_check=True):
             else:
                 result['context_fill'], fill_valid = context_fill.read_config(state)
                 if not fill_valid:
-                    result['context_fill_notice'] = 'context-fill.json gecersiz; baglam doluluk hatirlatmasi kapali sayiliyor.'
+                    result['context_fill_notice'] = 'context-fill.json is invalid; context-fill reminder is treated as off.'
             result['note_language'] = note_language
             if args.note_language is not None:
                 result['note_language'] = preferences.save_note_language(vault, args.note_language)
@@ -2524,8 +2523,9 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['status'] = 'saved'
             if set_aside is not None:
                 result['preferences_set_aside'] = set_aside
-                settings_notices.append('Bozuk .vesper-preferences.json ' + set_aside + ' adiyla saklandi; secilen profil '
-                                        'yerine yazildi. Sir suzgeci: ' + ('acik' if settings['secret_filter'] else 'kapali') + '.')
+                settings_notices.append('Corrupt .vesper-preferences.json saved aside as ' + set_aside +
+                                        '; selected profile written instead. Secret filter: ' +
+                                        ('on' if settings['secret_filter'] else 'off') + '.')
             if settings_notices:
                 result['settings_notices'] = settings_notices
             if exclusion_notice:
@@ -2541,15 +2541,12 @@ def main(argv=None, return_result=False, outside_check=True):
             else:
                 result['companion_context'], context_valid = companion.read_context(state)
                 if not context_valid:
-                    result['companion_context_notice'] = companion.CONTEXT_FILE + ' gecersiz; oturum basi baglami context_chars ile sinirli.'
+                    result['companion_context_notice'] = companion.CONTEXT_FILE + ' is invalid; session-start context is capped at context_chars.'
             widest = max(result['companion_context']['context_chars'], settings['context_chars'])
             if companion.client_budget('claude', widest) < widest:  # #175: say so instead of silently using less
-                result['client_context_notice'] = (f"Claude Code ve Codex oturumlarinda otomatik baglam {companion.client_budget('claude', widest)} "
-                                                   'karakterde tutulur: Claude Code 10.000 karakteri, Codex yaklasik 10.000 bayti '
-                                                   'asan hook baglamini dosyaya tasiyip modele yalniz bir onizleme gosterir.')
-            if args.update_notifications == 'on':
-                raise ValueError('update_notifications is disabled in standalone Vesper (upstream updaters removed)')
-            result['update_notifications'] = {'enabled': False, 'mode': 'standalone'}
+                result['client_context_notice'] = (f"Automatic context in Claude Code and Codex sessions is capped at {companion.client_budget('claude', widest)} "
+                                                   'characters: Claude Code spills hook context above 10,000 characters and Codex above ~10,000 bytes '
+                                                   'to a file, showing the model only a preview.')
             from vesper.bridge import read_project_context, save_project_context
             if args.project_context is not None:
                 save_project_context(state, args.project_context == 'on')
@@ -2562,14 +2559,14 @@ def main(argv=None, return_result=False, outside_check=True):
             else:
                 result['hygiene'], hygiene_valid = hygiene.read_settings(state)
                 if not hygiene_valid:
-                    result['hygiene_notice'] = 'hygiene.json gecersiz; tum hijyen sinyalleri kapali sayiliyor.'
+                    result['hygiene_notice'] = 'hygiene.json is invalid; all hygiene signals are treated as off.'
             if inbox_changes:
                 result['inbox_report'] = hygiene.save_inbox_settings(state, inbox_changes)
                 result['status'] = 'saved'
             else:
                 result['inbox_report'], inbox_valid = hygiene.read_inbox_settings(state)
                 if not inbox_valid:
-                    result['inbox_report_notice'] = 'inbox-report.json gecersiz; gelen kutusu raporu kapali sayiliyor.'
+                    result['inbox_report_notice'] = 'inbox-report.json is invalid; inbox report is treated as off.'
             # Machine-local index settings (state/index.json and state/index-root.json);
             # a release before either file ignores it.
             if index_changes:
@@ -2612,7 +2609,7 @@ def main(argv=None, return_result=False, outside_check=True):
             dedupe_on, dedupe_valid = dedupe.read_settings(state)
             result['context_dedupe'] = 'on' if dedupe_on else 'off'
             if not dedupe_valid:
-                result['context_dedupe_notice'] = 'context-dedupe.json gecersiz; oturum ici tekrar onleme kapali sayiliyor.'
+                result['context_dedupe_notice'] = 'context-dedupe.json is invalid; in-session deduplication is treated as off.'
             # Machine-local context budget sharing (#975); never a .vesper-preferences.json key.
             if args.context_share is not None:
                 result['context_share'] = preferences.save_context_share(state, args.context_share)
@@ -2621,7 +2618,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 share_mode, share_valid = preferences.read_context_share(state)
                 result['context_share'] = share_mode
                 if not share_valid:
-                    result['context_share_notice'] = 'context-share.json gecersiz; baglam paylasimi varsayilan (top) olarak kullaniliyor.'
+                    result['context_share_notice'] = 'context-share.json is invalid; context sharing defaults to top.'
             result['receipt_notice'] = 'on' if preferences.receipt_notice(state, args.receipt_notice) else 'off'
             if args.receipt_notice is not None:
                 result['status'] = 'saved'
@@ -2730,7 +2727,6 @@ def main(argv=None, return_result=False, outside_check=True):
                 if withheld:
                     last_sync["warnings"] = kept
                     last_sync["privacy_frontmatter_count"] = withheld
-            result['legacy_external_schedules'] = 'not_inspected; review custom OS/compiler schedules before migration'
             try:  # information only: a stale-path report must never hide the rest of doctor
                 result['hook_paths'] = hook_paths(vault, state)
             except Exception as exc:
@@ -3275,7 +3271,7 @@ def main(argv=None, return_result=False, outside_check=True):
             if not re.fullmatch(r"[0-9a-f]{24}", key):
                 raise ValueError("session key must be 24 lowercase hex characters")
             if args.client is not None and not re.fullmatch(r"[a-z]{1,32}", args.client):
-                raise ValueError("--client names a client, such as claude or pi")
+                raise ValueError("--client names a client, such as claude, codex, or antigravity")
             if args.note is not None:
                 write_log.check_source(args.note)
             if args.apply and not (state / "memory.sqlite3").is_file():
@@ -3320,7 +3316,7 @@ def main(argv=None, return_result=False, outside_check=True):
             if key is not None and not re.fullmatch(r"[0-9a-f]{24}", key):
                 raise ValueError("session key must be 24 lowercase hex characters")
             if client is not None and (args.source or not re.fullmatch(r"[a-z]{1,32}", client)):
-                raise ValueError("--client names a client of a session query, such as claude or pi")
+                raise ValueError("--client names a client of a session query, such as claude, codex, or antigravity")
             if args.source is not None:
                 write_log.check_source(args.source)
             if not (state / "memory.sqlite3").exists():

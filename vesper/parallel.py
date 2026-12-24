@@ -138,7 +138,7 @@ def _load_presence(path):
 
 def _ago(seconds):
     minutes = int(seconds // 60)
-    return 'az once' if minutes < 1 else str(minutes) + ' dk once'
+    return 'just now' if minutes < 1 else f'{minutes}m ago'
 
 
 def line(others, now):

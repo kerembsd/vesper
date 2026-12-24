@@ -539,13 +539,12 @@ def hook_cap_warning(vault, payload, cap=DEFAULT_CAP, harness=None, state=None):
     """PostToolUse warning lines for the just-written notes that cross the cap.
 
     Opt-in: the caller only invokes this when word_cap_warning is on.
-    Harness gate (#130 decision): Claude/Codex receive additionalContext;
-    Pi appends it to the editor result, preserving structured output;
+    Harness gate: Claude/Codex receive additionalContext;
     Antigravity queues it for the next PreInvocation because PostToolUse
     answers {}. Other harnesses stay silent until their adapter behavior is proven.
-    A split signal, not a split action - the wording is MMS's on purpose.
+    A split signal, not a split action.
     """
-    if harness is not None and harness not in ('claude', 'codex', 'pi', 'antigravity'):
+    if harness is not None and harness not in ('claude', 'codex', 'antigravity'):
         return ''
     if payload.get('hook_event_name') != 'PostToolUse':
         return ''
@@ -558,9 +557,9 @@ def hook_cap_warning(vault, payload, cap=DEFAULT_CAP, harness=None, state=None):
         relative = _vault_relative(vault, path) or str(path)
         if Path(relative).name.casefold() in HANDOFF_NAMES:
             # A handoff file (project Threads.md) grows by closed topics, not by a second subject (#707).
-            lines.append('Buyuk devir dosyasi: %s %d kelime - %d kelime tavan uzerinde. Bolme: kapanan ve '
-                         'eski bolumleri ayni klasordeki Arsiv/ altina kelimesi kelimesine tasi, acik konular '
-                         'yerinde kalsin.\n' % (display_name(relative), words, words - cap))
+            lines.append('Large handoff file: %s %d words - %d words over cap. Split hint: move closed and '
+                         'old sections verbatim into an Archive/ folder in the same directory; keep open threads '
+                         'in place.\n' % (display_name(relative), words, words - cap))
             continue
         # Tailor advice by file type
         advice = ('if the file answers one question, leave it as-is; if it answers multiple, '
@@ -625,10 +624,10 @@ def folder_questions(vault, state, cooldown_days=14, limit=3):
                 empty = next(entries, None) is None
         except OSError:
             empty = False
-        questions.append('%s klasoru %d gundur %s. Kullaniciya sor: bu alanda yazmaya '
-                         'deger bir not var mi? Varsa o klasor altina kaynakli not yaz; yoksa sadece soruyu '
-                         'ilet, kendin bos icerik uretme.' % (display_name(name + '/'), int((now - newest) // 86400),
-                                                              'bos' if empty else 'dokunulmadi'))
+        questions.append('Folder %s has been %s for %d days. Ask the user whether there is a note worth '
+                         'writing in this area; if so, write a sourced note under that folder, otherwise '
+                         'just pass the question along and do not invent filler content.' % (
+                             display_name(name + '/'), 'empty' if empty else 'untouched', int((now - newest) // 86400)))
         if len(questions) >= limit:
             break
     return questions

@@ -312,15 +312,13 @@ def _handler_texts(handler):
     return texts
 
 
-def _beyin_handler(handler, commands, kept):
-    """A handler Beyin wrote (its recorded command, or its V3 runner wherever it lives) or a
-    legacy runner the user chose to keep next to V3 (kept_legacy)."""
+def _vesper_handler(handler, commands):
+    """A handler Vesper wrote (its recorded command, or its runner wherever it lives)."""
     texts = _handler_texts(handler)
     if any(text in commands for text in texts):
         return True
-    runners = _V3_RUNNERS + tuple(kept)
     return any(word == runner or word.endswith("/" + runner)
-               for text in texts for word in _command_words(text) for runner in runners)
+               for text in texts for word in _command_words(text) for runner in _V3_RUNNERS)
 
 
 def hook_label(handler):
@@ -400,11 +398,11 @@ def hook_label(handler):
         return None
 
     result = label(words_of(texts[0]), 0) if texts else None
-    return result if result and _LABEL.fullmatch(result) else "komut"
+    return result if result and _LABEL.fullmatch(result) else "command"
 
 
 def _hook_entries(name, data):
-    """(beyin_key, event, handler) for every handler of a parsed hook file."""
+    """(vesper_key, event, handler) for every handler of a parsed hook file."""
     if name == ".agents/hooks.json":
         sets = [(key, value) for key, value in data.items() if isinstance(value, dict)]
     else:
@@ -419,27 +417,26 @@ def _hook_entries(name, data):
                         yield key in VESPER_HOOK_KEYS, event, handler
 
 
-def other_hooks(files, commands=(), kept=()):
-    """Handlers of other tools registered on an event where Beyin's own handler runs too, in the
+def other_hooks(files, commands=()):
+    """Handlers of other tools registered on an event where Vesper's own handler runs too, in the
     same client. files maps a hook file name (OTHER_HOOK_FILES) to its parsed JSON. Each row names
     the file, the event and a shortened handler name (hook_label); never the command line, which
     can carry tokens in its arguments or environment. Information only: nothing is changed."""
     commands = [command for command in commands if isinstance(command, str)]
-    kept = [path for path in kept if isinstance(path, str)]
-    beyin_events, found = {}, []
+    vesper_events, found = {}, []
     for name, data in files.items():
         client = OTHER_HOOK_FILES.get(name)
         if client is None or not isinstance(data, dict):
             continue
-        for beyin_key, event, handler in _hook_entries(name, data):
-            if beyin_key or _beyin_handler(handler, commands, kept):
-                beyin_events.setdefault(client, set()).add(event)
+        for vesper_key, event, handler in _hook_entries(name, data):
+            if vesper_key or _vesper_handler(handler, commands):
+                vesper_events.setdefault(client, set()).add(event)
             else:
                 found.append((client, name, event, handler))
     rows = []
     for client, name, event, handler in found:
         row = {"file": name, "event": event, "handler": hook_label(handler)}
-        if event in beyin_events.get(client, ()) and row not in rows:
+        if event in vesper_events.get(client, ()) and row not in rows:
             rows.append(row)
     return rows
 
@@ -455,8 +452,7 @@ def other_hooks_in(vault, record):
         except (OSError, ValueError, UnicodeError):
             continue  # an unreadable hook file is hook_paths' finding
     commands = record.get("commands") if isinstance(record.get("commands"), list) else []
-    kept = record.get("kept_legacy") if isinstance(record.get("kept_legacy"), list) else []
-    return other_hooks(files, commands, kept)
+    return other_hooks(files, commands)
 
 
 def vesper_registrations(files, commands=()):
@@ -470,7 +466,7 @@ def vesper_registrations(files, commands=()):
             continue
         events = []
         for _key, event, handler in _hook_entries(name, data):
-            if event not in events and _beyin_handler(handler, commands, ()):
+            if event not in events and _vesper_handler(handler, commands):
                 events.append(event)
         if events:
             rows.append({"file": name, "events": events})

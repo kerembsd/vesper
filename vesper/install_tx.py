@@ -296,7 +296,7 @@ def _reinstall_backup(record, journal):
     return record
 
 
-def _apply(vault, state, journal, _migration=None):
+def _apply(vault, state, journal):
     finalized_bytes = None
     previous = None
     if journal['direction'] == 'update':

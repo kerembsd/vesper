@@ -254,13 +254,11 @@ def scan_inbox(vault: Path, now: float, state: Path | None = None, *, include_no
                 if oldest_days is None or od > oldest_days:
                     oldest_days = od
 
-        has_yakala = any((vault / p / 'SKILL.md').is_file() for p in ('.agents/skills/beyin-yakala', '.claude/skills/beyin-yakala'))
         result = {
             'count': total_notes,
             'oldest_days': oldest_days,
             'attention': rep.get('attention', False),
             'folders': folder_rows,
-            'has_yakala': has_yakala,
         }
         if rep.get('error') or any('error' in row for row in folder_rows):
             result.update(status='partial' if folder_rows else 'unavailable',
@@ -974,7 +972,7 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
     return info
 
 
-def generate_recommendations(inbox: dict, tasks: dict, digest: dict, companion: dict, vault: Path | None = None, has_yakala: bool | None = None, threads: dict | None = None) -> list[str]:
+def generate_recommendations(inbox: dict, tasks: dict, digest: dict, companion: dict, vault: Path | None = None, threads: dict | None = None) -> list[str]:
     recs = []
     if tasks.get('status') == 'partial':
         recs.append('Task scan incomplete; counts include only readable sources. Check file/folder permissions and rerun triage.')

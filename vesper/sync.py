@@ -1415,8 +1415,8 @@ class SyncEngine:
                 sys.path.insert(0, _MODULE_DIR)
             from vesper.homepages import is_projection, project_records
             if any(is_projection(record) if record is not None else
-                   ('"workspace_homepage"' in old_payloads[id] or 'beyin-field:' in old_payloads[id]
-                    or 'beyin-homepage-create:' in old_payloads[id]) for id, record in records.items()):
+                   ('"workspace_homepage"' in old_payloads[id] or 'vesper-field:' in old_payloads[id]
+                    or 'vesper-homepage-create:' in old_payloads[id]) for id, record in records.items()):
                 hydrated = [record if record is not None else json.loads(old_payloads[id])
                             for id, record in records.items()]
                 for record in project_records(self.store, hydrated):

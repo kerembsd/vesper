@@ -227,7 +227,7 @@ class _TreeCache:
 # Harnesses load every folder under a skills root that holds a SKILL.md, dot-named or
 # not, so staging and reversible backups live in a sibling of the root (#157).
 BACKUP_DIR = '.skill-backups'
-PARKED = ('.v3-backup-', '.v3-skill-')
+PARKED = ('.vesper-backup-', '.vesper-skill-', '.v3-backup-', '.v3-skill-')
 
 
 def _plain_dir(path):
@@ -299,7 +299,7 @@ def _copy(source, target, expected, vault, source_root=None, cache=None):
     if target.exists() and _tree(target, vault, cache, True) != expected:
         raise ValueError('skill changed concurrently')
     backup_root = _backup_root(target.parent, vault)
-    stage = Path(tempfile.mkdtemp(prefix='.v3-skill-', dir=backup_root))
+    stage = Path(tempfile.mkdtemp(prefix='.vesper-skill-', dir=backup_root))
     try:
         shutil.copytree(source, stage, dirs_exist_ok=True)
         if _tree(stage, vault) != _tree(source, source_root or vault, None if source_root else cache, True):
@@ -307,7 +307,7 @@ def _copy(source, target, expected, vault, source_root=None, cache=None):
         if target.exists():
             if target.is_symlink() or _tree(target, vault, cache, True) != expected:
                 raise ValueError('skill changed concurrently')
-            backup = backup_root / ('.v3-backup-' + target.name + '-' + uuid.uuid4().hex)
+            backup = backup_root / ('.vesper-backup-' + target.name + '-' + uuid.uuid4().hex)
             target.rename(backup)  # Preserved reversible original, never discarded.
             try: stage.rename(target)
             except BaseException:

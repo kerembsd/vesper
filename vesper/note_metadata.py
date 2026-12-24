@@ -363,7 +363,7 @@ def staged_note(path, data, *, expected_exists=None):
         # Darwin exFAT can persist the hidden flag of a dot-named file across rename.
         # For replacements the private, dot-named directory already hides the temp
         # contents; do not give the file a hidden basename or ignore the flag check.
-        prefix = 'beyin-note-' if source is not None and sys.platform == 'darwin' else '.vesper-note-'
+        prefix = 'vesper-note-' if source is not None and sys.platform == 'darwin' else '.vesper-note-'
         fd, name = tempfile.mkstemp(prefix=prefix, suffix='.tmp', dir=directory)
         try:
             with os.fdopen(fd, 'wb') as handle:

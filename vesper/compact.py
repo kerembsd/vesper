@@ -590,7 +590,7 @@ def _checkpoint_ranges(lines, start):
                 fence = None
             continue
         fence = _open_fence(bare)
-        if fence or 'beyin-checkpoint:' not in bare:
+        if fence or 'vesper-checkpoint:' not in bare:
             continue
         opening = CHECKPOINT_CARD_START.fullmatch(bare)
         if opening:

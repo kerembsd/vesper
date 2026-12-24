@@ -314,14 +314,14 @@ def global_gemini_md_path(home=None):
 # The markers count only on a line of their own: an earlier release wrote project roots inside
 # the block, and a folder name may hold the literal end marker. Install, uninstall and doctor
 # share this one matcher, so a replacement never leaves a root behind that doctor calls current.
-GEMINI_BLOCK = re.compile(r"^<!-- vesper-v3-bridge:start -->[ \t\r]*$.*?^<!-- vesper-v3-bridge:end -->[ \t\r]*$",
+GEMINI_BLOCK = re.compile(r"^<!-- vesper-(?:v3-)?bridge:start -->[ \t\r]*$.*?^<!-- vesper-(?:v3-)?bridge:end -->[ \t\r]*$",
                           re.S | re.M)
 _GEMINI_SPAN = re.compile(r"(?:\r?\n)*" + GEMINI_BLOCK.pattern + r"(?:\r?\n)*", re.S | re.M)
 # Every earlier writer opened its block with this line before the vault path (3.12: "Vault konumu:").
 _GEMINI_LEGACY_LINE = re.compile(r"^Vault konumu(?: \(veri\))?:", re.M)
 # Left outside every complete block, a marker or the earlier vault line means an old install was cut
 # short (a root named with the end marker, installed twice): which lines are ours is unclear there.
-_GEMINI_STRAY = re.compile(r"^(?:<!-- vesper-v3-bridge:(?:start|end) -->[ \t\r]*|Vault konumu \(veri\):.*)$", re.M)
+_GEMINI_STRAY = re.compile(r"^(?:<!-- vesper-(?:v3-)?bridge:(?:start|end) -->[ \t\r]*|Vault konumu \(veri\):.*)$", re.M)
 
 
 def _read_gemini_md(path):
@@ -383,7 +383,7 @@ def gemini_md_content():
     The bridge decides the scope in code; its own hook messages carry the Beyin CLI, and local
     instructions (a vault's own hooks) and explicit user commands are left to stand."""
     return (
-        "<!-- vesper-v3-bridge:start -->\n"
+        "<!-- vesper-bridge:start -->\n"
         "## Optional Vesper bridge\n"
         "This global note does not reveal the vault location; do not try to infer or search for it.\n"
         "The bridge runs only in project folders the user linked. There, Vesper hook messages may arrive: "
@@ -393,7 +393,7 @@ def gemini_md_content():
         "When the user explicitly asks to search memory, use the Vesper CLI from those sources with the context "
         "command. Do not claim knowledge without reading sources. Check user authorization and required receipt "
         "fields before writing. Honor no-memory requests; do not copy project files or conversations without consent.\n"
-        "<!-- vesper-v3-bridge:end -->"
+        "<!-- vesper-bridge:end -->"
     )
 
 
@@ -1068,8 +1068,7 @@ def _main(argv=None):
                 raise ValueError('Antigravity offers only SessionStart and Stop')
 
         links = []
-        # Pi passes its own roots per run; Kapı links are not served there in this release.
-        if not (args.install or args.print_config) and args.harness != 'pi':
+        if not (args.install or args.print_config):
             # Source-checkout bridges continue to serve only their explicit roots.
             if _bridge_shim_path() == (vault / '.claude/scripts/vesper_bridge.py').resolve():
                 from vesper.gate_links import read_links

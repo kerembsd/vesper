@@ -19,11 +19,7 @@ from vesper.core_text import BLOCKED_SCOPE, _trusted_record, _status_allowed, re
 from vesper.note_fs import NoteConflict, locked, source_path, require_utf8_values
 from vesper.frontmatter import parse, render
 from vesper.util import atomic
-try:
-    from vesper.preferences import read_settings_bytes
-except ImportError:  # a 3.25.1 beyin_v3_preferences.py beside this file (interrupted update, rollback)
-    def read_settings_bytes(path):
-        return Path(path).read_bytes()
+from vesper.preferences import read_settings_bytes
 
 # Reader capability used by rollback preflight; old readers lose dependency policy.
 HOMEPAGE_ROLLBACK_POLICY = 1

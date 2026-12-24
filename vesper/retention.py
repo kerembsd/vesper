@@ -95,17 +95,16 @@ _FOLDER_TEMP = {
 }
 
 # Temp names the engine's own vault writers stage beside their target:
-# beyin_v3_sync.atomic (".vesper-" + 8), a new or Windows note from beyin_v3_note_metadata.staged_note
-# (".vesper-note-" + 8 + ".tmp"), the lint MOC writer, the vault-root settings writers and yakala cards.
+# vesper.sync.atomic (".vesper-" + 8), a new or Windows note from vesper.note_metadata.staged_note
+# (".vesper-note-" + 8 + ".tmp"), the lint MOC writer, and the vault-root settings writers.
 # A replacement on POSIX stages in a private ".vesper-note-" + 8 folder that holds one
-# "[.]beyin-note-" + 8 + ".tmp" file. A process killed before its rename leaves these behind.
+# "[.]vesper-note-" + 8 + ".tmp" (or legacy "beyin-note-") file. A process killed before its rename leaves these behind.
 _VAULT_TEMP = re.compile(
     r'\.vesper-[a-z0-9_]{8}'
     r'|\.vesper-(?:note|moc)-[a-z0-9_]{8}\.tmp'
-    r'|\.vesper-(?:preferences|daily-layout|person-template|projects|workspaces)-[a-z0-9_]{8}'
-    r'|\.yakala-[a-z0-9_]{8}')
+    r'|\.vesper-(?:preferences|daily-layout|person-template|projects|workspaces)-[a-z0-9_]{8}')
 _VAULT_STAGE_DIR = re.compile(r'\.vesper-note-[a-z0-9_]{8}')
-_VAULT_STAGE_FILE = re.compile(r'\.?beyin-note-[a-z0-9_]{8}\.tmp')
+_VAULT_STAGE_FILE = re.compile(r'\.?(?:vesper|beyin)-note-[a-z0-9_]{8}\.tmp')
 # Folders the engine writes whatever the index holds; the vault root holds its settings files.
 _VAULT_WRITTEN = ('', 'receipts', 'daily', 'knowledge')
 # A live write renames its stage within moments; only a dead process leaves one this old.

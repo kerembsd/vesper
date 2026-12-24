@@ -184,10 +184,10 @@ class CliArchitectureTest(unittest.TestCase):
             self.assertIn("Vesper ", doc_verbose.stdout)
             self.assertNotIn("\nBeyin ", "\n" + doc_verbose.stdout)
 
-            # Standalone Vesper rejects --update-notifications on
+            # Standalone Vesper no longer accepts --update-notifications
             un = _run([sys.executable, "-B", str(vault / "vesper.py"), "preferences", "--update-notifications", "on"], cwd=vault, env=env_en)
-            self.assertEqual(un.returncode, 1)
-            self.assertIn("disabled in standalone Vesper", un.stderr)
+            self.assertNotEqual(un.returncode, 0)
+            self.assertIn("unrecognized arguments: --update-notifications", un.stderr)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -292,6 +292,141 @@ class CliArchitectureTest(unittest.TestCase):
         self.assertNotEqual(sliced_audit, audit_skill, "without_companion_audit did not modify skills/vesper-audit.md")
         self.assertLess(len(sliced_audit), len(audit_skill))
         self.assertIn("---", sliced_audit)
+
+    def test_vesper_marker_renames_and_english_notices(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT))
+        import importlib.util
+        import json
+        from vesper import audit, bridge, compact, hygiene, install as installer, parallel
+
+        # 1. compact._checkpoint_ranges recognizes vesper-checkpoint: cards and respects fences/ownership
+        owner1 = "1" * 64
+        owner2 = "2" * 64
+        nonce = "3" * 64
+        lines = [
+            "## History\n",
+            f"## 2026-12-25 02:00 · Test card · aabbccdd <!-- vesper-checkpoint:{owner1}:{nonce} -->\n",
+            "body line\n",
+            "```md\n",
+            f"<!-- /vesper-checkpoint:{owner1} -->\n",
+            "```\n",
+            f"<!-- /vesper-checkpoint:{owner1} -->\n",
+        ]
+        ranges = compact._checkpoint_ranges(lines, 0)
+        self.assertEqual(ranges, {1: (6, "aabbccdd", owner1)})
+        # A mismatched end marker does not pair with the opening card
+        mismatched = list(lines[:-1]) + [f"<!-- /vesper-checkpoint:{owner2} -->\n"]
+        self.assertEqual(compact._checkpoint_ranges(mismatched, 0), {})
+
+        # 2. parallel._ago is English-only
+        self.assertEqual(parallel._ago(10), "just now")
+        self.assertEqual(parallel._ago(180), "3m ago")
+
+        # 3. hygiene.hook_cap_warning ignores unsupported 'pi' and emits English for handoff files
+        tmp = Path(tempfile.mkdtemp(prefix="vesper-test-markers-"))
+        try:
+            vault = tmp / "vault"
+            state = tmp / "state"
+            home = tmp / "home"
+            (vault / "projects" / "demo").mkdir(parents=True)
+            (home / "tmp").mkdir(parents=True)
+            threads = vault / "projects" / "demo" / "Threads.md"
+            threads.write_text("word " * 600, encoding="utf-8")
+            payload = {"hook_event_name": "PostToolUse", "tool_input": {"file_path": str(threads)}}
+            self.assertEqual(hygiene.hook_cap_warning(vault, payload, cap=500, harness="pi", state=state), "")
+            warn = hygiene.hook_cap_warning(vault, payload, cap=500, harness="claude", state=state)
+            self.assertIn("Large handoff file:", warn)
+            self.assertNotIn("Buyuk devir", warn)
+
+            # 4. hygiene.folder_questions emits English
+            (vault / "research").mkdir()
+            questions = hygiene.folder_questions(vault, state, cooldown_days=0)
+            if questions:
+                self.assertIn("Folder ", questions[0])
+                self.assertIn("days.", questions[0])
+                self.assertNotIn("klasoru", questions[0])
+
+            # 5. audit._evaluate_pair produces English recommendations
+            a = {
+                "path": "a.md", "title": "Alpha", "tokens": {"alpha", "beta", "gamma", "delta", "epsilon", "zeta"},
+                "words_count": 100, "updated_ts": 1000.0, "status": "active", "headings": set(), "front": {}, "body": "active alpha beta gamma delta epsilon zeta", "links": set(), "supersedes": [],
+            }
+            b = {
+                "path": "b.md", "title": "Alpha", "tokens": {"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"},
+                "words_count": 100, "updated_ts": 2000.0, "status": "active", "headings": set(), "front": {}, "body": "active alpha beta gamma delta epsilon zeta eta", "links": set(), "supersedes": [],
+            }
+            finding = audit._evaluate_pair(a, b, threshold=0.5, min_shared=4)
+            self.assertIsNotNone(finding)
+            for tr in ("ortusuyor", "degismis", "baglam yukunu", "degerlendir"):
+                self.assertNotIn(tr, finding["recommendation"])
+
+            # 6. entry._vault_root resolves installed .claude/scripts/vesper/entry.py
+            env = _clean_env(home)
+            self.assertEqual(
+                _run([sys.executable, "-B", str(INSTALL), "--vault", str(vault), "--state", str(state)], cwd=REPO_ROOT, env=env).returncode,
+                0,
+            )
+            spec = importlib.util.spec_from_file_location("vesper_installed_entry_test", vault / ".claude" / "scripts" / "vesper" / "entry.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self.assertEqual(mod._vault_root(), vault.resolve())
+
+            # 7. Invalid JSON configs report English-only notices under tr_TR locale
+            for cfg in ("hygiene.json", "context-fill.json", "context-dedupe.json", "context-share.json"):
+                (state / cfg).write_text("{bad json", encoding="utf-8")
+            env_tr = dict(env, LANG="tr_TR.UTF-8", LC_ALL="tr_TR.UTF-8")
+            res = _run([sys.executable, "-B", str(vault / "vesper.py"), "preferences", "--json"], cwd=vault, env=env_tr)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            prefs = json.loads(res.stdout)
+            for key in ("hygiene_notice", "context_fill_notice", "context_dedupe_notice", "context_share_notice"):
+                self.assertIn("is invalid", prefs[key])
+                self.assertNotIn("gecersiz", prefs[key])
+
+            # 8. bridge.GEMINI_BLOCK recognizes both legacy vesper-v3-bridge and new vesper-bridge
+            new_block = bridge.gemini_md_content()
+            self.assertIn("<!-- vesper-bridge:start -->", new_block)
+            self.assertIsNotNone(bridge.GEMINI_BLOCK.search(new_block))
+            old_block = new_block.replace("vesper-bridge", "vesper-v3-bridge")
+            self.assertIsNotNone(bridge.GEMINI_BLOCK.search(old_block))
+
+            # 9. Interrupted install recovery succeeds without ROOT / 'beyin'
+            journal = {
+                "schema": 1, "vault": str(vault.resolve()), "direction": "update",
+                "from_version": "3.0.0", "to_version": "3.0.0", "operations": [],
+            }
+            (state / "update-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+            recovered = installer.install(vault, state)
+            self.assertTrue(recovered.get("install_resumed"))
+            self.assertFalse((state / "update-journal.json").exists())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_no_final_purge_regressions(self) -> None:
+        forbidden = (
+            "beyin-checkpoint:",
+            "beyin-field:",
+            "beyin-homepage-create:",
+            "prefix = 'beyin-note-'",
+            "LEGACY_HOOK_FILES",
+            "LEGACY_RUNNERS",
+            "RETIRED_STUB",
+            "has_yakala",
+            "update-notifications",
+            "update_notifications",
+            "legacy_external_schedules",
+            "update_conflict_text",
+            "beyin_runner",
+            "encoded_beyin_hook",
+            "_beyin_handler",
+            "kept_legacy",
+        )
+        offenders: list[str] = []
+        for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            matched = [tok for tok in forbidden if tok in text]
+            if matched:
+                offenders.append(f"{path.relative_to(REPO_ROOT)}: {matched}")
+        self.assertEqual(offenders, [], f"final purge regressions found in vesper/: {offenders}")
 
 
 if __name__ == "__main__":

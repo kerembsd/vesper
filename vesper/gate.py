@@ -480,7 +480,7 @@ def unlink(state, target=None, vault=None):
     """Remove the Kapı grant that covers target (a folder inside a linked project, or the exact
     recorded path of a linked folder that no longer exists). No window: it only ever shares less.
     The result names which clients' global bridges were checked for other roots that still serve
-    the folder; a client outside that check (Pi's own roots, another config folder) is not known."""
+    the folder; a client outside that check (another config folder) is not known."""
     raw = os.fspath(target) if target is not None else os.getcwd()
     folder = _real(raw)
 
@@ -953,7 +953,7 @@ def _coverage_lines(result):
                      ' --uninstall')
     checked = [LABELS[h] for h in result.get('checked') or ()]
     if checked:
-        lines.append('Checked global bridges: ' + ', '.join(checked) + '. Pi roots and other config '
+        lines.append('Checked global bridges: ' + ', '.join(checked) + '. Other config '
                      'directories were not checked. Manual Vesper CLI lookup remains available.')
     return lines
 

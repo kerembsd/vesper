@@ -5,10 +5,8 @@ from pathlib import Path
 import stat
 import tempfile
 
-# Never add a name here without a rollback plan: the vault-local .vesper-exclusions.json is read by
-# every installed version (rollback, another device on the same vault), and released 3.12.0 and
-# older reject an unknown name, so their update stops until the user edits the file. The Pi
-# extension is therefore excludable only through the existing `adapters` group (#385).
+# User-owned exclusions for managed optional components. Keep component names stable
+# because existing vaults may already list them in .vesper-exclusions.json.
 EXCLUDABLE_COMPONENTS = (
     'agents_block', 'harnesses/antigravity',
     'skills', 'skills/vesper', 'skills/vesper-doctor', 'skills/vesper-audit', 'skills/vesper-import'
