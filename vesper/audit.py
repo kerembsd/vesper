@@ -736,8 +736,8 @@ def audit_memory(
 
 
 def format_audit_human(report: dict) -> str:
-    """Format auditor report as clean ASCII Turkish terminal output."""
-    lines = ['=== Vesper Hafiza Denetim Raporu (Auditor) ===\n']
+    """Format auditor report as clean ASCII English terminal output."""
+    lines = ['=== Vesper Memory Audit Report ===\n']
     target = report.get('target')
     notes_scanned = report.get('notes_scanned', 0)
     pairs_compared = report.get('pairs_compared', 0)
@@ -746,18 +746,18 @@ def format_audit_human(report: dict) -> str:
     template_skipped = report.get('template_pairs_skipped', 0)
 
     if target:
-        lines.append(f"Hedef Not: {target}")
-        lines.append(f"Karsilastirilan Not: {notes_scanned} | Bulgu: {len(findings)}\n")
+        lines.append(f"Target note: {target}")
+        lines.append(f"Compared notes: {notes_scanned} | Findings: {len(findings)}\n")
     else:
-        lines.append(f"Taranan Not: {notes_scanned} | Aday Karsilastirma: {pairs_compared} | Bulgu: {len(findings)}\n")
+        lines.append(f"Scanned notes: {notes_scanned} | Candidate pairs: {pairs_compared} | Findings: {len(findings)}\n")
 
     if linked_skipped:
-        lines.append(f"Birbirine bagli oldugu icin raporlanmayan ortusme: {linked_skipped} cift\n")
+        lines.append(f"Linked pairs skipped: {linked_skipped}\n")
     if template_skipped:
-        lines.append(f"Ortak sablon yapisi disinda icerigi ayri oldugu icin raporlanmayan ortusme: {template_skipped} cift\n")
+        lines.append(f"Template-only pairs skipped: {template_skipped}\n")
 
     if not findings:
-        lines.append("Belirgin bir tekrar, celiski veya guncellik sorunu tespit edilmedi; hafiza durumu dengeli.")
+        lines.append("No significant duplicates, contradictions, or staleness detected; memory is healthy.")
         return '\n'.join(lines)
 
     contradictions = [f for f in findings if f.get('type') == 'status_contradiction']
@@ -765,44 +765,44 @@ def format_audit_human(report: dict) -> str:
     overlaps = [f for f in findings if f.get('type') == 'substantial_overlap']
 
     if contradictions:
-        lines.append("[Celiski ve Guncellik Sinyalleri]")
+        lines.append("[Contradictions & Staleness]")
         for c in contradictions:
             lines.append(f"  - {c['older_note']} <-> {c['newer_note']}")
             pct = int(round(c.get('overlap', 0) * 100))
-            lines.append(f"    Ortusme: %{pct} ({c.get('shared_terms_count', 0)} ortak terim)")
+            lines.append(f"    Overlap: {pct}% ({c.get('shared_terms_count', 0)} shared terms)")
             conf = c.get('conflict', {})
             if conf:
-                lines.append(f"    Eski durum: \"{conf.get('older_term')}\" -> Yeni durum: \"{conf.get('newer_term')}\"")
-            lines.append(f"    Tavsiye: {c.get('recommendation', '')}")
+                lines.append(f"    Older status: \"{conf.get('older_term')}\" -> Newer status: \"{conf.get('newer_term')}\"")
+            lines.append(f"    Recommendation: {c.get('recommendation', '')}")
             lines.append("")
 
     if duplicates:
-        lines.append("[Yuksek Tekrar ve Ortusme]")
+        lines.append("[High Duplication & Overlap]")
         for d in duplicates:
             lines.append(f"  - {d['older_note']} <-> {d['newer_note']}")
             pct = int(round(d.get('overlap', 0) * 100))
-            lines.append(f"    Ortusme: %{pct} ({d.get('shared_terms_count', 0)} ortak terim)")
+            lines.append(f"    Overlap: {pct}% ({d.get('shared_terms_count', 0)} shared terms)")
             nov = d.get('novel_terms_newer_sample', [])
             if nov:
-                lines.append(f"    Yeni terimler: {', '.join(nov[:5])}")
+                lines.append(f"    New terms: {', '.join(nov[:5])}")
             if d.get('context_bloat'):
-                lines.append(f"    Baglam boyutu: {d.get('words_older', 0)} ve {d.get('words_newer', 0)} kelime")
-            lines.append(f"    Tavsiye: {d.get('recommendation', '')}")
+                lines.append(f"    Context size: {d.get('words_older', 0)} and {d.get('words_newer', 0)} words")
+            lines.append(f"    Recommendation: {d.get('recommendation', '')}")
             lines.append("")
 
     if overlaps:
-        lines.append("[Kismi Ortusme ve Iliskilendirme]")
+        lines.append("[Partial Overlap & Linking]")
         for o in overlaps:
             lines.append(f"  - {o['older_note']} <-> {o['newer_note']}")
             pct = int(round(o.get('overlap', 0) * 100))
-            lines.append(f"    Ortusme: %{pct} ({o.get('shared_terms_count', 0)} ortak terim)")
+            lines.append(f"    Overlap: {pct}% ({o.get('shared_terms_count', 0)} shared terms)")
             nov = o.get('novel_terms_newer_sample', [])
             if nov:
-                lines.append(f"    Ek kavramlar: {', '.join(nov[:5])}")
-            lines.append(f"    Tavsiye: {o.get('recommendation', '')}")
+                lines.append(f"    Additional concepts: {', '.join(nov[:5])}")
+            lines.append(f"    Recommendation: {o.get('recommendation', '')}")
             lines.append("")
 
-    lines.append("[Denetci Siniri]")
-    lines.append("  Benzerlik tek basina gereksizlik degildir; bagimsiz dogrulamalar ve kanitlar")
-    lines.append("  korunmaya deger olabilir. Denetci yalniz tavsiye verir; hicbir notu silmez.")
+    lines.append("[Auditor Boundary]")
+    lines.append("  Similarity alone is not redundancy; independent verifications and evidence")
+    lines.append("  may be worth keeping. The auditor is advisory only and never deletes notes.")
     return '\n'.join(lines)

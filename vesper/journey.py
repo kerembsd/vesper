@@ -766,7 +766,7 @@ def write_journey(vault, state, result):
     folder = vault / 'knowledge'
     # A fixed private MOC never advertises a private page in a shared MOC.
     pages = [('journey.md', 'page', format_human({k: result[k] for k in ('months', 'totals', 'omitted', 'opened_threads')}) + '\n'),
-             ('MOC.md', 'moc', '# Yolculuk\n\n- [[knowledge/journey|Aylık kayıt sayıları]]\n')]
+             ('MOC.md', 'moc', '# Journey\n\n- [[knowledge/journey|Monthly record counts]]\n')]
     with vault_locked(vault):
         for parent in (folder.parent, folder):
             _unlinked(parent)
@@ -788,16 +788,16 @@ def write_journey(vault, state, result):
 
 
 def format_human(result: dict) -> str:
-    """Render plain-language Turkish monthly counts without commentary or permanent writes."""
+    """Render plain-language monthly counts without commentary or permanent writes."""
     lines = [
-        '## Aylık kayıt sayıları',
-        'Yalnız tarihi ve kaynağı doğrulanabilen kayıtlar sayılır; dosya değişiklik zamanı veya kural geçmişi kullanılmaz.',
+        '## Monthly record counts',
+        'Only records with verifiable dates and sources are counted; file modification times and rule history are excluded.',
     ]
     rows = result.get('months') or []
     totals = result.get('totals') or {}
     if rows:
         lines.append('')
-        lines.append('| Ay | Not | Bilgi notu | Tamamlanan görev | Kapanan konu | Günlük | İş kaydı | Toplam |')
+        lines.append('| Month | Notes | Knowledge | Completed tasks | Closed threads | Journal | Receipts | Total |')
         lines.append('| --- | --- | --- | --- | --- | --- | --- | --- |')
         for row in rows:
             lines.append(
@@ -811,7 +811,7 @@ def format_human(result: dict) -> str:
                 f"| {int(row.get('total', 0))} |"
             )
         lines.append(
-            f"| Toplam "
+            f"| Total "
             f"| {int(totals.get('notes', 0))} "
             f"| {int(totals.get('knowledge_notes', 0))} "
             f"| {int(totals.get('completed_tasks', 0))} "
@@ -821,32 +821,32 @@ def format_human(result: dict) -> str:
             f"| {int(totals.get('total', 0))} |"
         )
         lines.append('')
-        lines.append('Not: Bilgi notu sayısı toplam not sayısının içindedir.')
+        lines.append('Note: Knowledge notes are included in total notes.')
     else:
-        lines.append('Tarihi ve kaynağı doğrulanabilen aylık kayıt bulunamadı.')
+        lines.append('No monthly records with verifiable dates and sources found.')
 
     omitted = result.get('omitted') or {}
     undated_total = int((omitted.get('undated') or {}).get('total', 0))
     missing_receipts = int(omitted.get('missing_receipt_sources', 0))
     if undated_total > 0:
-        lines.append(f'Tarihi doğrulanamayan {undated_total} kayıt aylık sayıma dahil edilmedi.')
+        lines.append(f'Skipped {undated_total} undated records.')
     if missing_receipts > 0:
-        lines.append(f'Dosyası artık bulunmayan {missing_receipts} eski iş kaydı sayıma dahil edilmedi.')
+        lines.append(f'Skipped {missing_receipts} older receipts whose files are missing.')
     if result.get('partial') or (result.get('source_sync') or {}).get('status') == 'degraded':
-        lines.append('Uyarı: bazı kaynaklar okunamadı; sayılar eksik olabilir.')
+        lines.append('Warning: some sources could not be read; counts may be incomplete.')
     for month, count in result.get('opened_threads', {}).items():
-        lines.append(f'{month} · Açılış tarihi yazılı konular: {count}')
+        lines.append(f'{month} · Opened dated threads: {count}')
     details = result.get('details', {})
     for entry in details.get('last_observed_rule_repeats', []):
         try:
             observed = datetime.fromtimestamp(entry['last_at'], _local_zone()).date().isoformat()
         except (TypeError, ValueError, OSError, OverflowError):
             continue
-        lines.append(f"{observed} · Son kayıtlı tekrar ({entry['count']}): {plain_text(entry['line'])}")
+        lines.append(f"{observed} · Last recorded repeat ({entry['count']}): {plain_text(entry['line'])}")
     for entry in details.get('concepts', []):
         lines.append(f"{entry['date']} · {entry['title']} ({plain_text(entry['source'])})")
     for entry in details.get('first_observed', []):
-        lines.append(f"İlk gözlem ({entry['kind']}): {entry['name']} · {entry['date']} ({plain_text(entry['source'])})")
+        lines.append(f"First observed ({entry['kind']}): {entry['name']} · {entry['date']} ({plain_text(entry['source'])})")
     if result.get('publication'):
-        lines.append('Yolculuk sayfası: ' + result['publication']['status'])
+        lines.append('Journey page: ' + result['publication']['status'])
     return '\n'.join(lines)

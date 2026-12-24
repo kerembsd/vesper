@@ -766,8 +766,8 @@ STATE_PERMISSION_REFUSALS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
 # then names the recovery step, in the shape doctor's update check reports it (recovery_status).
 RECOVERY_REQUIRED = {"status": "recovery_required", "command": "vesper.py recover"}
 RECOVERY_REQUIRED_HINT = (
-    "Tamamlanmamis guncelleme veya geri alma var; Vesper dosyalari iki surum arasinda kalmis olabilir. "
-    "Kurtarmak icin: vesper.py recover")
+    "Incomplete update or rollback detected; Vesper files may be between versions. "
+    "Run: vesper.py recover")
 # The way out for each settings or state file doctor can find damaged. Never a key of the file itself.
 DAMAGED_REPAIRS = {
     '.vesper-preferences.json': ('Dosyayi duzeltin ya da yerine bir profil yazin: vesper.py preferences --profile normal '
@@ -2119,7 +2119,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     journey.add_argument("--details", action="store_true", help="Show dated concept titles and first observed project/tag sources")
     journey.add_argument("--write", action="store_true", help="Publish a private aggregate page and private MOC in knowledge/")
     journey.add_argument("--human", action="store_true",
-                         help="Plain-language Turkish monthly summary table")
+                         help="Plain-language monthly summary table")
     triage = sub.add_parser("triage", help="Vault digestion report: inbox items, stale tasks/threads, and weekly knowledge summary")
     triage.add_argument("--stale-days", type=int, default=14, help="Age threshold for open tasks and Threads ISO date mentions (default: 14)")
     triage.add_argument("--digest-days", type=int, default=7, help="Days to look back for knowledge notes and outcomes (default: 7)")
