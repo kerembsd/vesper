@@ -132,7 +132,7 @@ class _Lock:
             except OSError:
                 if time.monotonic() > deadline:
                     self.handle.close()
-                    raise KapiError('busy', 'Kapı kaydı başka bir işlemde açık; biraz sonra yeniden dene.')
+                    raise KapiError('busy', 'Gate registry is locked by another process; try again shortly.')
                 time.sleep(0.02)
 
     def __exit__(self, *exc):
@@ -180,7 +180,7 @@ def _change_links(state, change, vault=None):
         if problem == 'too_new':
             raise KapiError('too_new', 'Gate registry is from a newer Vesper version; update the vault first.')
         if problem == 'unreadable':
-            raise KapiError('unreadable', 'Kapı kaydı okunamadı: ' + os.path.join(os.fspath(state), REGISTRY))
+            raise KapiError('unreadable', 'Could not read gate registry: ' + os.path.join(os.fspath(state), REGISTRY))
         updated, value = change(links)
         if updated == links:
             return value
@@ -209,7 +209,7 @@ def folder_context(vault, state, target=None):
     if problem:
         raise KapiError(problem, 'Gate registry unreadable. Check it with vesper.py status.')
     if not os.path.isdir(folder):
-        raise KapiError('missing', 'Klasör bulunamadı: ' + folder)
+        raise KapiError('missing', 'Folder not found: ' + folder)
     chosen = linked_root([folder], vault, links)
     if chosen is None:
         raise KapiError('not_linked', 'No valid gate link for this folder. Check it with vesper.py status.')
@@ -343,8 +343,8 @@ def _refusal(root, vault, state):
         return ('This folder is too broad to be a project root (' + (broad or 'contains the Vesper state folder') +
                 '). Retry inside the project\'s own folder.')
     if fs_id(path) is None:
-        return ('Bu klasörün diskteki kalıcı kimliği okunamıyor (ağ sürücüsü ya da exFAT olabilir). '
-                'Bu sürüm onu güvenle tanıyamaz; projeyi yerel bir diskten bağla.')
+        return ('Could not read this folder\'s persistent disk identity (may be a network drive or exFAT). '
+                'This version cannot recognize it reliably; link the project from a local disk.')
     return None
 
 
@@ -401,7 +401,7 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
     vault, state = Path(vault), Path(state)
     folder = _real(target if target is not None else os.getcwd())
     if not os.path.isdir(folder):
-        raise KapiError('missing', 'Klasör bulunamadı: ' + folder)
+        raise KapiError('missing', 'Folder not found: ' + folder)
     root = _project_root(folder)
     if root != folder and _refusal(root, vault, state):
         from vesper.bridge_paths import refused_root
@@ -420,7 +420,7 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
     owner_guard(vault, state)
     links, problem = _read_registry(state)
     if problem:
-        raise KapiError(problem, 'Kapı kaydı okunamadı ya da daha yeni bir sürümden: ' + str(state / REGISTRY))
+        raise KapiError(problem, 'Gate registry is unreadable or from a newer version: ' + str(state / REGISTRY))
     for existing in links:
         if _same_place(existing['root'], root) and _same_identity(root, existing, identity):
             return {'status': 'already', 'root': root, 'project': existing['project']}
@@ -428,11 +428,11 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
         if _same_place(other['root'], root):
             continue
         if _covers(other['root'], root):
-            raise KapiError('nested', 'Bu klasör zaten bağlı "' + other['project'] + '" projesinin içinde (' +
-                            other['root'] + '); alt klasörleri de o projeye sayılır.')
+            raise KapiError('nested', 'This folder is already inside linked project "' + other['project'] + '" (' +
+                            other['root'] + '); its subfolders belong to that project.')
         if _covers(root, other['root']):
-            raise KapiError('nested', 'Bu klasörün içinde bağlı bir klasör var: "' + other['project'] + '" (' +
-                            other['root'] + '). Önce onu ayır ya da onu kullan.')
+            raise KapiError('nested', 'This folder already contains a linked folder: "' + other['project'] + '" (' +
+                            other['root'] + '). Unlink it first or use it directly.')
     if not _state_writable(state):
         raise KapiError('unavailable', 'Vesper cannot write to its state directory from this session (possible sandbox). '
                         'Run in your own terminal:\n  ' + command_hint(vault, 'link', folder))
@@ -451,25 +451,25 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
         candidate['volume_uuid'] = volume
     notes = []
     if any(_same_place(other['root'], root) for other in links):
-        notes.append('Bu yol daha önce başka bir klasöre bağlıydı; o bağ bu klasörle değiştirilir.')
+        notes.append('This path was previously linked to another folder; that link will be replaced with this folder.')
     answer = confirm(window_text(vault, state, candidate, notes))
     if answer == 'unavailable':
-        raise KapiError('unavailable', 'Onay penceresi açılamadı (ajan sandbox\'ı, uzak bağlantı ya da tkinter yok). '
-                        'Kendi terminalinde çalıştır:\n  ' + command_hint(vault, 'bagla', folder))
+        raise KapiError('unavailable', 'Could not open confirmation dialog (agent sandbox, remote session, or tkinter missing). '
+                        'Run in your own terminal:\n  ' + command_hint(vault, 'link', folder))
     if answer != 'yes':
         return {'status': 'declined', 'root': root, 'project': project}
     seen = sorted(other['id'] for other in links if _same_place(other['root'], root))
 
     def change(current):
         if not _same_identity(root, candidate, fs_id(root)):
-            raise KapiError('changed', 'Klasör pencere açıkken değişti; hiçbir şey kaydedilmedi. Yeniden dene.')
+            raise KapiError('changed', 'Folder changed while the dialog was open; nothing was saved. Try again.')
         here = sorted(other['id'] for other in current if _same_place(other['root'], root))
         kept = [other for other in current if not _same_place(other['root'], root)]
         # What the window replaced must still be what is there: another window may have linked this
         # folder meanwhile, and its grant must not be overwritten silently.
         if here != seen or any(_name_key(other['project']) == _name_key(project) or _covers(other['root'], root) or
                                _covers(root, other['root']) for other in kept):
-            raise KapiError('changed', 'Kayıt pencere açıkken değişti; hiçbir şey kaydedilmedi. Yeniden dene.')
+            raise KapiError('changed', 'Registry changed while the dialog was open; nothing was saved. Try again.')
         entry = dict(candidate, linked_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         return kept + [entry], entry
     entry = _change_links(state, change, vault)
@@ -687,8 +687,8 @@ def install(vault, state, harnesses=None):
     vault, state = Path(_real(vault)), Path(state)
     chosen = list(dict.fromkeys(harnesses or [h for h in HARNESSES if _config_home(h).is_dir()]))
     if not chosen:
-        raise KapiError('no_client', 'Desteklenen istemci bulunamadı (Claude Code, Codex, Antigravity). '
-                        '--istemci ile seç.')
+        raise KapiError('no_client', 'No supported client found (Claude Code, Codex, Antigravity). '
+                        'Select one explicitly.')
     results = []
     with _Lock(state):
         owner_guard(vault, state)  # a copied vault must not take over the original's Kapı
@@ -787,7 +787,7 @@ def uninstall(state, vault=None):
         record = _read_record(state)
         links, problem = _read_registry(state)
         if problem:
-            raise KapiError(problem, 'Kapı kaydı okunamadı ya da daha yeni bir sürümden: ' + str(Path(state) / REGISTRY))
+            raise KapiError(problem, 'Gate registry is unreadable or from a newer version: ' + str(Path(state) / REGISTRY))
         hooks = record.get('hooks', {})
         profiles = record.get('profiles', {})
         pending_hooks, pending_profiles, pending_skills = {}, {}, {}

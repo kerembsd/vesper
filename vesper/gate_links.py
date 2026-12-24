@@ -298,12 +298,12 @@ def _read_record(state):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        raise KapiError('unreadable', 'Kapı kurulum kaydı okunamadı: ' + str(path)) from exc
+        raise KapiError('unreadable', 'Could not read gate install record: ' + str(path)) from exc
     if isinstance(data, dict) and type(data.get('schema')) is int and data['schema'] > SCHEMA:
         raise KapiError('too_new', 'Gate install record is from a newer Vesper version; update the vault first.')
     if (not isinstance(data, dict) or not isinstance(data.get('hooks'), dict)
             or not isinstance(data.get('skills'), dict) or not isinstance(data.get('profiles', {}), dict)):
-        raise KapiError('unreadable', 'Kapı kurulum kaydı okunamadı: ' + str(path))
+        raise KapiError('unreadable', 'Could not read gate install record: ' + str(path))
     hooks, profiles, skills = data['hooks'], data.get('profiles', {}), data['skills']
     return {'vault': data.get('vault') if isinstance(data.get('vault'), str) else None,
             # harness -> the client settings file the hooks went into (CLAUDE_CONFIG_DIR, CODEX_HOME...)

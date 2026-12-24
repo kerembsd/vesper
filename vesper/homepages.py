@@ -561,11 +561,11 @@ def _create_locked(engine, request):
             cells.append(dict(source=source, record_id=record_id, field=field, editable=editable))
             groups[source].append('- **' + _markdown_text(label) + ':** ' +
                                   cell(source, record_id, field, value, editable=editable) +
-                                  (' _(düzenlenebilir)_' if editable else ' _(salt okunur)_'))
-    blocks = ['\n'.join(lines) + '\n\n**Kişisel notum:**\n' for lines in groups.values()]
-    section = ('## Seçilen bilgiler\n\n'
-               'Düzenlenebilir değerleri bu notta değiştirebilirsin; değişiklikler olağan '
-               'eşitlemede esas kayda işlenir. Kişisel notların yalnız bu sayfada kalır.\n\n' +
+                                  (' _(editable)_' if editable else ' _(read-only)_'))
+    blocks = ['\n'.join(lines) + '\n\n**Personal note:**\n' for lines in groups.values()]
+    section = ('## Selected details\n\n'
+               'You can edit editable values directly in this note; changes sync back to the '
+               'canonical record during normal sync. Personal notes stay only on this page.\n\n' +
                CREATION.pattern.replace('([0-9a-f]{64})', fingerprint) + '\n\n' + '\n'.join(blocks))
     if target['exists']:
         newline = '\r\n' if '\r\n' in target['content'] else '\n'

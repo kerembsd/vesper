@@ -13,7 +13,7 @@ def source_filter(vault: Path, state: Path | None, *, index_walk_skips=()):
     keys, report = exclusions(state, vault) if state is not None else (frozenset(), None)
     rkeys = root_keys(report)
     if report and report.get('error'):
-        raise ValueError('Dizin gizlilik ayarları okunamadı.')
+        raise ValueError('Could not read folder privacy settings.')
 
     def allowed(source, *, reference=False):
         relative = Path(source)

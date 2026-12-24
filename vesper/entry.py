@@ -19,7 +19,7 @@ if __name__ == "__main__" and sys.version_info < (3, 11):
                (["py", "-3.11"] if os.name == "nt" else ["python3.11"]))
     command.extend(sys.argv)
     example = subprocess.list2cmdline(command) if os.name == "nt" else " ".join(map(shlex.quote, command))
-    sys.exit("Vesper için Python 3.11+ gerekir. Desteklenen Python ile yeniden deneyin:\n" + example)
+    sys.exit("Vesper requires Python 3.11+. Retry with a supported Python:\n" + example)
 
 import importlib.util
 import json
@@ -156,7 +156,7 @@ def jev_lines(result):
             lines.append("Uyari: otomatik baglam yalniz 'context_mode: turn' ile calisir; su anki ayar '" +
                          ascii_text(result.get('context_mode', '?')) + "' (etkinlestirmek icin: vesper.py preferences --context-mode turn).")
         if laya and not result.get('auto_context_applied'):
-            lines.append('Laya yalniz golge modda calisir: otomatik baglam puanlari yalniz kaydedilir, baglami degistirmez.')
+            lines.append('Laya runs in shadow mode only: auto-context scores are logged and do not alter context.')
     if laya:
         if result.get('mode_refused') == 'laya_shadow_only':
             lines.append('jev.json acik mod istiyor ama Laya yalniz golge modda calisir; sonuclar degismez.'
@@ -1115,9 +1115,9 @@ def update_conflict_text(message):
 
 
 def learning_review_line(review):
-    return (f"Son 7 günden {review['reviewed']} iş kaydı incelendi. "
-            f"Öğrenilen satırı {review['missing_label']} kayıtta eksik, {review['empty_label']} kayıtta boş. "
-            f"Kavram notuna bağlanmamış {review['pending']} farklı öğrenim beyanı var.")
+    return (f"Reviewed {review['reviewed']} receipts from the last 7 days. "
+            f"Learned line missing in {review['missing_label']} receipt(s), empty in {review['empty_label']}. "
+            f"{review['pending']} distinct learning claim(s) not yet linked to a concept note.")
 
 
 def _doctor_actionable_lines(result, py_cmd, lang=None):
@@ -1377,7 +1377,7 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
         if status in ('ok', 'noop'):
             return 'Hook yollari zaten guncel; hicbir dosya degistirilmedi.'
         if status == 'not_installed':
-            return 'Bu vault\'ta kurulu hook dosyasi bulunamadi.'
+            return 'No installed hook files found in this vault.'
         lines = ['Hook mutabakati tamamlandi: ' + str(len(result.get('files', []))) + ' dosya guncellendi (' +
                  str(result.get('reconciled_count', 0)) + ' hook komutu bu makineye uyarlandi).']
         for entry in result.get('files', []):
@@ -1761,8 +1761,8 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                 for item in result['notes']])
         if result.get('success'):
             fb = result.get('feedback', {})
-            return f"Geri bildirim kaydedildi ({result.get('target')} -> {result.get('verdict')}): ok={fb.get('ok', 0)}, wrong={fb.get('wrong', 0)}, stale={fb.get('stale', 0)}"
-        return f"Geri bildirim kaydedilemedi: {result.get('message') or result.get('error', 'unknown error')}"
+            return f"Feedback recorded ({result.get('target')} -> {result.get('verdict')}): ok={fb.get('ok', 0)}, wrong={fb.get('wrong', 0)}, stale={fb.get('stale', 0)}"
+        return f"Could not record feedback: {result.get('message') or result.get('error', 'unknown error')}"
     if command == 'checkpoint':
         steps = result.get('steps') or {}
         parts = [f"{k}={v.get('status') if isinstance(v, dict) else v}" for k, v in steps.items()]
@@ -1776,9 +1776,9 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
             lines.append(label + plain_text(str(evidence_status)))
         goal = result.get('goal')
         if goal:
-            lines.append('Bu oturumun hedefi: ' + plain_text(goal['text']))
+            lines.append('Session goal: ' + plain_text(goal['text']))
             if goal.get('other_named_sources'):
-                lines.append('Hedefte adı geçmeyen notlar: ' + ', '.join(plain_text(path) for path in goal['other_named_sources']))
+                lines.append('Notes not named in goal: ' + ', '.join(plain_text(path) for path in goal['other_named_sources']))
         touched = result.get('touched')
         if isinstance(touched, dict) and isinstance(touched.get('notes'), list):
             # The notes the session changed, from the write log (#968 item 4), not from the agent's claim.

@@ -16,7 +16,7 @@ DATABASE = "note-usage.sqlite3"
 MAX_ENTRIES = 2000
 DEAD_WEIGHT_THRESHOLD = 10
 VERDICTS = ("ok", "wrong", "stale")
-NO_SESSION = "Geri bildirim oturumu belirlenemedi; --session ile hook'un gösterdiği oturumu belirtin."
+NO_SESSION = "Could not determine feedback session; pass the hook's session with --session."
 
 
 def session_key(raw):
@@ -280,20 +280,20 @@ def record_feedback(state, target, verdict, *, session):
     if not session or not (state / DATABASE).is_file():
         raise ValueError(NO_SESSION)
     if verdict not in VERDICTS:
-        raise ValueError("Geri bildirim değeri ok, wrong veya stale olmalı.")
+        raise ValueError("Feedback verdict must be ok, wrong, or stale.")
     target = target.strip()
     if not target:
-        raise ValueError("Geri bildirim için bir not kimliği veya yolu belirtin.")
+        raise ValueError("Provide a note ID or path for feedback.")
     with _connect(state, timeout=1) as db, db:
         db.execute("BEGIN IMMEDIATE")
         targets = None if _gap_stat(state, session) else _turn(db, session)
         if not targets:
-            raise ValueError("Bu oturumda geri bildirim verilebilecek bir not kaydı yok; --session değerini doğrulayın.")
+            raise ValueError("No note records eligible for feedback in this session; verify --session.")
         normalized = target.replace("\\", "/")
         matches = [(note_id, source) for note_id, source in targets.items()
                    if note_id == target or source.replace("\\", "/") == normalized]
         if len(matches) != 1:
-            raise ValueError("Geri bildirim hedefi bu oturumda sunulan tek bir notla eşleşmeli.")
+            raise ValueError("Feedback target must match a single note served in this session.")
         note_id, source = matches[0]
         db.execute(f"""INSERT INTO notes(id, source, {verdict}, touched) VALUES (?, ?, 1, ?)
                        ON CONFLICT(id) DO UPDATE SET {verdict}={verdict}+1,
@@ -419,5 +419,5 @@ def feedback_hint(state, query, *, session, vault=None):
     if not sources:
         return ""
     sources = ", ".join(sources)
-    return (f"[Hafıza geri bildirimi] Önceki turda sunulan kaynaklar: {sources}. "
-            f"Geri bildirim vermek için: vesper.py feedback <hedef> <ok|wrong|stale> --session {session}")
+    return (f"[Memory feedback] Sources served last turn: {sources}. "
+            f"To record feedback: vesper.py feedback <target> <ok|wrong|stale> --session {session}")

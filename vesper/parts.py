@@ -261,34 +261,33 @@ def status(vault):
 
 def switch_text(part):
     if part['id'] == 'seed/person-template':
-        return PARTS_FILE + ' ve preferences --person-template'
+        return PARTS_FILE + ' and preferences --person-template'
     if part['switch'] == 'parts_file':
         return PARTS_FILE
     if part['switch'] == 'exclusion':
         if part['id'] in EXCLUDABLE_COMPONENTS:
-            return 'hariç tutma: ' + part['id'] + (' (ya da ' + part['group'] + ')' if part['group'] else '')
-        return 'hariç tutma: yalnız ' + part['group'] + ' grubuyla'
+            return 'exclusion: ' + part['id'] + (' (or ' + part['group'] + ')' if part['group'] else '')
+        return 'exclusion: only via ' + part['group'] + ' group'
     if part['kind'] == 'core':
-        return 'yok (çekirdek)'
-    return 'yok (V2 göçü)' if part['id'].startswith('legacy/') else 'henüz yok'
+        return 'none (core)'
+    return 'none (V2 migration)' if part['id'].startswith('legacy/') else 'not yet'
 
 
 def held_text(error, held):
     """One line for parts the file holds: which decision is not honoured and the way out."""
     names = ', '.join(_shown(entry.get('name')) for entry in held if isinstance(entry, dict))
     if error:
-        return (PARTS_FILE + ' okunamadı (' + _shown(error, 240) + '). Hangi parçayı kapattığınız bilinemediği için '
-                'bu dosyanın açıp kapattığı parçalar (' + names + ') dosya düzelene kadar çalışmaz: companion '
-                'notları ekilmez, skill\'ler kökler arasında eşitlenmez, kanca kayıtları değiştirilmez, receipt kapısı '
-                'bekler. Dosyayı düzeltin; silerseniz hepsi '
-                'açık çalışır.')
+        return (PARTS_FILE + ' could not be read (' + _shown(error, 240) + '). Because disabled parts are unknown, '
+                'parts controlled by this file (' + names + ') stay paused until fixed: companion notes are not seeded, '
+                'skills are not mirrored across roots, hook entries are left untouched, and the receipt gate waits. '
+                'Fix the file, or delete it to enable all of them.')
     entry = held[0]
-    return (PARTS_FILE + ': ' + names + ' için bu sürümün bilmediği değer ' + _shown(entry.get('value', '?')) +
-            '; parça değer "on" ya da "off" olana kadar çalışmaz.')
+    return (PARTS_FILE + ': unknown value ' + _shown(entry.get('value', '?')) + ' for ' + names +
+            '; part stays paused until value is "on" or "off".')
 
 
 def format_human(result):
-    names = {'on': 'açık', 'off': 'kapalı', 'replaced': 'devralındı', 'unknown': 'bilinmiyor'}
+    names = {'on': 'on', 'off': 'off', 'replaced': 'replaced', 'unknown': 'unknown'}
     parts = result['parts']
     counts = ', '.join(str(sum(p['state'] == key for p in parts)) + ' ' + name
                        for key, name in names.items() if any(p['state'] == key for p in parts))
@@ -296,30 +295,29 @@ def format_human(result):
     lines = ['Vesper parts, by configuration (' + str(len(parts)) + '): ' + counts + '.']
     lines += ['  ' + names[p['state']].ljust(label + 2) + p['id'].ljust(width + 2) + switch_text(p) for p in parts]
     if result.get('exclusions_error'):
-        lines.append('.vesper-exclusions.json geçersiz; hariç tutmayla açılıp kapanan parçaların durumu '
-                     'bilinmiyor: ' + result['exclusions_error'])
+        lines.append('.vesper-exclusions.json is invalid; state of excluded parts is unknown: '
+                     + result['exclusions_error'])
     if result.get('person_template_error'):
-        lines.append('.vesper-person-template.json geçersiz; kişi şablonunun durumu bilinmiyor: '
+        lines.append('.vesper-person-template.json is invalid; person template state is unknown: '
                      + result['person_template_error'])
     held = result.get('parts_file_held') or []
     if result.get('parts_file_error'):
         lines.append(held_text(result['parts_file_error'], held))
     else:
         lines += [held_text(None, [entry]) for entry in held]
-    reasons = {'exclusion': 'eski hariç tutma adı, .vesper-exclusions.json ile kapatılır',
-               'core': 'çekirdek, kapatılamaz', 'not_switchable': 'bu dosyayla kapatılamaz',
-               'unknown_part': 'bu sürüm tanımıyor'}
+    reasons = {'exclusion': 'legacy exclusion name; disable via .vesper-exclusions.json',
+               'core': 'core; cannot be disabled', 'not_switchable': 'cannot be disabled in this file',
+               'unknown_part': 'unknown in this version'}
     ignored = result.get('parts_file_ignored') or []
     if ignored:
         more = len(ignored) - SHOWN_NAMES
-        lines.append(PARTS_FILE + ' içinde yok sayılanlar: ' + '; '.join(
+        lines.append('Ignored in ' + PARTS_FILE + ': ' + '; '.join(
             _shown(entry['name']) + ' (' + reasons.get(entry['reason'], entry['reason']) + ')'
-            for entry in ignored[:SHOWN_NAMES]) + (' ve ' + str(more) + ' tane daha' if more > 0 else '') + '.')
-    lines.append('Bu liste salt okunurdur ve kurulu hali değil ayarı gösterir: bir hariç tutma bir sonraki '
-                 'kurulum ya da güncellemede uygulanır, o zamana kadar bekleyen farkı vesper.py doctor '
-                 'pending_exclusions alanında gösterir. ' + PARTS_FILE + ' kararı kurulumda ve bir sonraki '
-                 'kanca işçisi turunda uygulanır. Receipt kapısı bir sonraki kancada ayarı okur. '
-                 'Kapatmak dosya silmez. Yollar --json çıktısında.')
+            for entry in ignored[:SHOWN_NAMES]) + (' and ' + str(more) + ' more' if more > 0 else '') + '.')
+    lines.append('This list is read-only and reflects configuration rather than installed state: exclusions apply on '
+                 'the next install or update (pending differences appear under vesper.py doctor pending_exclusions). '
+                 + PARTS_FILE + ' changes apply on install and the next hook worker pass. The receipt gate reads the '
+                 'setting on the next hook. Disabling does not delete files. Paths are in --json output.')
     return '\n'.join(lines)
 
 

@@ -531,7 +531,7 @@ def _plan(vault_root, workspace_id, kind="general", name=None, description=None,
         raise ValueError(f"workspace already exists: {workspace_id}")
 
     display_name = name.strip() if isinstance(name, str) and name.strip() else workspace_id.replace("-", " ").title()
-    desc = description.strip() if isinstance(description, str) and description.strip() else f"{display_name} çalışma alanı"
+    desc = description.strip() if isinstance(description, str) and description.strip() else f"{display_name} workspace"
 
     # Default folders
     parent = _scope_path(project_parent) if project_parent is not None else _project_parent(vault_root)

@@ -1962,9 +1962,8 @@ def skill_mirror_stopped(vault):
         return 'off'
     held = next((entry for entry in switches['held'] if entry['name'] == 'jobs/skill-mirror'), None)
     if held is not None:
-        raise ValueError('jobs/skill-mirror beklemede: ' + (switches['error'] or PARTS_FILE + ' bu sürümün bilmediği '
-                         'bir değer taşıyor') + '. Hiçbir şey yazılmadı; dosyayı düzeltin (vesper.py parts '
-                         'ayrıntıyı gösterir).')
+        raise ValueError('jobs/skill-mirror paused: ' + (switches['error'] or PARTS_FILE + ' has a value unknown '
+                         'to this version') + '. Nothing was written; fix the file (run vesper.py parts for details).')
     return None
 
 
@@ -3407,7 +3406,7 @@ def main(argv=None, return_result=False, outside_check=True):
         elif args.command == "skill-sync":
             if skill_mirror_stopped(vault) == 'off':
                 result = {'status': 'off', 'part': 'jobs/skill-mirror', 'synced': [], 'conflicts': [],
-                          'note': 'jobs/skill-mirror .vesper-parts.json ile kapalı; skill kökleri eşitlenmedi.'}
+                          'note': 'jobs/skill-mirror is disabled via .vesper-parts.json; skill roots were not synced.'}
             else:
                 result = load_skills().sync_skills(vault, state)
         elif args.command == "project-scope":
@@ -4050,9 +4049,9 @@ def main(argv=None, return_result=False, outside_check=True):
                                         source_allowed=source_filter(vault, state))
             result = learning_review(vault, shown)
             if result['pending'] or result['missing_label']:
-                result['next_step'] = ('Beyanları kaynaklarından doğrulayın. Kalıcıysa aynı kapsamdaki kavram '
-                                       'notunu güncelleyin veya oluşturun. Eski iş kaydını değiştirmeyin. '
-                                       'Kullanıcı hakkındaki çıkarımlar ayrıca onay gerektirir.')
+                result['next_step'] = ('Verify claims from their sources. If lasting, update or create a concept note '
+                                       'in the same scope. Do not edit the previous receipt. '
+                                       'Inferences about the user require separate confirmation.')
         elif args.command == "learn":
             _ensure_scripts_path()
             from vesper.learning import stage_candidate, list_candidates, resolve_candidates

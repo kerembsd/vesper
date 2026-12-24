@@ -306,9 +306,9 @@ def _format_tokens(count):
 
 def reminder_reason(tokens, threshold):
     """Say what was reached, not that the window is full: auto-compaction can come long before."""
-    return (f"Bağlam {_format_tokens(tokens)} tokene ulaştı (eşik {_format_tokens(threshold)}). "
-            "Otomatik sıkıştırma pencere dolmadan gelebilir; önce devir kartını güncelle, "
-            "sonra receipt yaz.")
+    return (f"Context reached {_format_tokens(tokens)} tokens (threshold {_format_tokens(threshold)}). "
+            "Auto-compaction may trigger before the window fills; update your session handoff card first, "
+            "then write a receipt.")
 
 
 def should_remind(state_dir, session_id, config, state):

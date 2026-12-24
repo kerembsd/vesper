@@ -23,7 +23,8 @@ from vesper.parallel import receipt_session
 import vesper.chat_trace as beyin_v3_chat_trace
 
 _MAX_PREVIEW_BYTES = 8 * 1024 * 1024
-_EMPTY_THREADS_PLACEHOLDER = "Henüz açık bir konu kaydedilmedi."
+_EMPTY_THREADS_PLACEHOLDER = "No open threads recorded yet."
+_EMPTY_THREADS_PLACEHOLDERS = (_EMPTY_THREADS_PLACEHOLDER, "Henüz açık bir konu kaydedilmedi.")
 
 
 class HiddenThread(ValueError):
@@ -370,7 +371,7 @@ def _prepare_threads(content, threads, session):
                     # The starter sentence goes only as the section's whole body, never
                     # as a line of the user's own text or of a fenced example.
                     title, lf, section = active[opening:].partition("\n")
-                    if section.strip() == _EMPTY_THREADS_PLACEHOLDER:
+                    if section.strip() in _EMPTY_THREADS_PLACEHOLDERS:
                         active = active[:opening] + title + lf
                 if closed is not None:
                     active_lines = active.splitlines(keepends=True)
@@ -477,10 +478,10 @@ def run_checkpoint(sync, vault, state, request, harness=None, session=None, dry_
             pass  # Unavailable optional state must never prevent a checkpoint.
     if review and isinstance(card_data, dict) and card_data.get('include_goal') is True:
         # Sharing private machine-local text into a portable card is a separate choice.
-        lines = ['Oturum hedefi: ' + review['text']]
+        lines = ['Session goal: ' + review['text']]
         if review['other_named_sources']:
-            lines.append('Hedefte adı geçmeyen notlar: ' + ', '.join(review['other_named_sources']))
-        lines.append('Hedef tamamlandı mı? Hedef dışında neye dokunuldu?')
+            lines.append('Notes not named in goal: ' + ', '.join(review['other_named_sources']))
+        lines.append('Was the goal completed? What else outside the goal was touched?')
         card_data = dict(card_data, body='\n'.join(lines) + '\n' + (card_data.get('body') or ''))
     if card_data:
         if dry_run:
