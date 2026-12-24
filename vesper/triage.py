@@ -254,7 +254,7 @@ def scan_inbox(vault: Path, now: float, state: Path | None = None, *, include_no
                 if oldest_days is None or od > oldest_days:
                     oldest_days = od
 
-        has_yakala = any((vault / p / 'SKILL.md').is_file() for p in ('.agents/skills/beyin-yakala', '.claude/skills/beyin-yakala', '.kiro/skills/beyin-yakala'))
+        has_yakala = any((vault / p / 'SKILL.md').is_file() for p in ('.agents/skills/beyin-yakala', '.claude/skills/beyin-yakala'))
         result = {
             'count': total_notes,
             'oldest_days': oldest_days,

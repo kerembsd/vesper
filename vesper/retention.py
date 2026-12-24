@@ -77,12 +77,12 @@ MARKS_KEY = 'event_retention_marks'
 CHECK_KEY = 'state_retention_last_check'
 AUTO_VACUUM = {0: 'none', 1: 'full', 2: 'incremental'}
 
-# Temp names this runtime writes into the state root: beyin_v3_hook.atomic's
+# Temp names this runtime writes into the state root: vesper.hook.atomic's
 # "<name>.<uuid4 hex>.tmp", and tempfile.mkstemp/NamedTemporaryFile names
 # (prefix + 8 characters of [a-z0-9_]) of the writers whose targets live there.
 _ROOT_TEMP = re.compile(
     r'hook-(?:error|health)\.json\.[0-9a-f]{32}\.tmp'
-    r'|\.(?:beyin|beyin-update|index|inbox|hygiene|hermes-platforms|hermes-turns|hermes-local-context|parallel-sessions|scheduled|release|mqueue|context-share)-[a-z0-9_]{8}'
+    r'|\.(?:vesper|index|inbox|hygiene|parallel-sessions|scheduled|release|mqueue|context-share)-[a-z0-9_]{8}'
     r'|\.(?:token-counts|passages)-[a-z0-9_]{8}\.tmp')
 _FOLDER_TEMP = {
     'hook-queue': re.compile(r'[0-9a-f]{64}\.json\.[0-9a-f]{32}\.tmp'),

@@ -20,19 +20,12 @@ KINDS = ('core', 'files', 'region', 'seed', 'job')
 # exclusion: a name in .vesper-exclusions.json (the part's id, or only its group);
 # parts_file: .vesper-parts.json; none: always on today.
 SWITCHES = ('exclusion', 'parts_file', 'none')
-GROUPS = ('adapters', 'skills')
+GROUPS = ('skills',)
 # Kept equal to vesper.install.PERSON_TEMPLATE_PATH and companion defaults by contract tests.
 PERSON_TEMPLATE = 'templates/person.md'
 COMPANION_DIRECTORY = 'memory'
 COMPANION_STARTERS = ('Core.md', 'Rules.md', 'Rules-Detail.md', 'Session.md', 'Threads.md', 'Journal.md')
 SKILLS = ('vesper', 'vesper-doctor', 'vesper-audit', 'vesper-import')
-# beyin_v3_launchers.plan_launchers names, one per platform; each starts with a launchers prefix.
-LAUNCHERS = ('Beyni Guncelle.cmd', 'Beyni Güncelle.command', 'Beyni Güncelle.sh', 'Beyni Güncelle.desktop')
-# install_v3.LEGACY_RUNNERS: V2 runners a migration rewrites as retired stubs.
-LEGACY_RUNNERS = (*('.claude/hooks/' + name + suffix
-                    for name in ('session-start', 'session-end', 'pre-compact', 'prompt-counter')
-                    for suffix in ('.sh', '.ps1')),
-                  '.claude/scripts/flush.py', '.claude/scripts/compile.py')
 
 
 def _part(part_id, kind, paths, switch, group=None):
@@ -40,9 +33,8 @@ def _part(part_id, kind, paths, switch, group=None):
 
 
 # A path entry is an exact file, a folder (ends in "/") or a pattern ("*" matches within one name).
-# Unlike beyin_v3_managed.is_component_excluded, a file entry is no prefix: AGENTS.md.bak stays the
-# user's. The longest matching entry wins, so .claude/scripts/beyin_v3_hermes_compat.py is the
-# Hermes adapter's, not the runtime's.
+# Unlike vesper.managed.is_component_excluded, a file entry is no prefix: AGENTS.md.bak stays the
+# user's.
 PARTS = (
     _part('core/runtime', 'core', ('.claude/scripts/vesper*.py', '.claude/scripts/vesper/*.py', 'vesper.py', '.vesper-runtime.json',
                                    '.vesper-version', '.vesper-exclusions.json', '.vesper-parts.json',
@@ -64,7 +56,6 @@ PARTS = (
                                        *(root + '/.skill-backups/' for root in SKILL_ROOTS)), 'parts_file'),
     # Only the reserved view area. A flat daily filename alone never distinguishes a human note.
     _part('jobs/receipt-gate', 'job', ('daily/', 'knowledge/outcomes.md'), 'parts_file'),
-    _part('legacy/v2-runners', 'files', LEGACY_RUNNERS, 'none'),
 )
 
 
@@ -270,7 +261,7 @@ def switch_text(part):
         return 'exclusion: only via ' + part['group'] + ' group'
     if part['kind'] == 'core':
         return 'none (core)'
-    return 'none (V2 migration)' if part['id'].startswith('legacy/') else 'not yet'
+    return 'not yet'
 
 
 def held_text(error, held):

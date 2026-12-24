@@ -71,7 +71,7 @@ _STATUS_STEMS = [(_stems(positive), _stems(negative)) for positive, negative in 
 
 _ARCHIVE_TEMPLATE_DIRS = {'templates', 'sablon', 'sablonlar', 'archive', 'archives', 'arsiv', 'arsivler'}
 SYSTEM_EXCLUDED_DIRS = _ARCHIVE_TEMPLATE_DIRS | {
-    '.obsidian', '.git', '.claude', '.agents', '.kiro', 'node_modules', '.venv', 'venv', '__pycache__',
+    '.obsidian', '.git', '.claude', '.agents', 'node_modules', '.venv', 'venv', '__pycache__',
     'raw', 'receipts', 'daily'
 }
 # Clean folder prefixes may be stripped when matching "archive", "templates", etc.

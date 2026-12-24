@@ -10,7 +10,7 @@ import tempfile
 # older reject an unknown name, so their update stops until the user edits the file. The Pi
 # extension is therefore excludable only through the existing `adapters` group (#385).
 EXCLUDABLE_COMPONENTS = (
-    'agents_block', 'adapters', 'harnesses/antigravity', 'launchers',
+    'agents_block', 'harnesses/antigravity',
     'skills', 'skills/vesper', 'skills/vesper-doctor', 'skills/vesper-audit', 'skills/vesper-import'
 )
 

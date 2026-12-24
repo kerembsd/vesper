@@ -592,8 +592,8 @@ def _rollback_restore(engine, folder, saved):
 
 def _owned(selection, store):
     """Whether this index may rerun a saved selection: apply_restore accepts no other, so no other may block."""
-    import vesper.core as beyin_v3
-    same = getattr(beyin_v3, 'same_vault_spelling', None)
+    import vesper.core as core
+    same = getattr(core, 'same_vault_spelling', None)
     vault, root = selection['vault'], str(store.vault_root)
     return selection['index'] == store.index_id and (vault == root or bool(same and same(vault, root)))
 

@@ -19,10 +19,10 @@ import time
 
 MANAGED_SKILL_PATHS = frozenset(
     root + '/skills/' + name + '/SKILL.md'
-    for root in ('.agents', '.claude', '.kiro')
+    for root in ('.agents', '.claude')
     for name in ('vesper', 'vesper-doctor', 'vesper-audit', 'vesper-import')
 )
-SKILL_FILE = re.compile(r'(?:\.agents|\.claude|\.kiro)/skills/[^/]+/SKILL\.md')
+SKILL_FILE = re.compile(r'(?:\.agents|\.claude)/skills/[^/]+/SKILL\.md')
 UPDATE_TEMP = re.compile(r'\.vesper-update-[a-z0-9_]{8}')
 
 
@@ -216,7 +216,7 @@ def _unlink_skill_mirrors(vault, journal):
     managed = {op['name'] for op in journal['operations'] if op['scope'] == 'vault'}
     for name in journal.get('skill_mirrors', []):
         parts = PurePosixPath(name).parts
-        if (len(parts) not in (3, 4) or parts[0] not in ('.claude', '.kiro')
+        if (len(parts) not in (3, 4) or parts[0] != '.claude'
                 or parts[1] != 'skills' or (len(parts) == 4 and parts[3] != 'SKILL.md')):
             raise ValueError('invalid uninstall skill mirror')
         expected = PurePosixPath('.agents', 'skills', parts[2])

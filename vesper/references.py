@@ -50,12 +50,12 @@ def _walk(root, *, skip_hidden=False):
 
 def instruction_files(vault):
     """AGENTS.md, CLAUDE.md, the companion Rules.md and every Markdown file in the skill roots."""
-    import vesper.companion as beyin_v3_companion
+    import vesper.companion as companion
     files = [vault / 'AGENTS.md', vault / 'CLAUDE.md']
-    folder = beyin_v3_companion.directory(vault, strict=True)
+    folder = companion.directory(vault, strict=True)
     if folder is not None:
         files.append(folder / 'Rules.md')
-    for root in ('.agents/skills', '.claude/skills', '.kiro/skills'):
+    for root in ('.agents/skills', '.claude/skills'):
         if _is_type(vault / root, stat.S_ISDIR):
             files += sorted(path for path in _walk(vault / root) if path.match('*.md'))
     unique = {}
@@ -67,13 +67,11 @@ def instruction_files(vault):
 
 def _mirror(vault, path):
     """Identical client mirrors are reported once, under .agents."""
-    for root in ('.claude/skills', '.kiro/skills'):
-        try:
-            twin = vault / '.agents/skills' / path.relative_to(vault / root)
-        except ValueError:
-            continue
-        return _is_type(twin, stat.S_ISREG) and twin.read_bytes() == path.read_bytes()
-    return False
+    try:
+        twin = vault / '.agents/skills' / path.relative_to(vault / '.claude/skills')
+    except ValueError:
+        return False
+    return _is_type(twin, stat.S_ISREG) and twin.read_bytes() == path.read_bytes()
 
 
 def _key(text):

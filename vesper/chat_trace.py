@@ -299,10 +299,10 @@ def hint(state, harness, payload):
                 value['next_due'] = value['turns'] + 8
             atomic(path, json.dumps(value))
             if due:
-                return ('[Sohbet izi] Anlamli bir sonuc varsa tek kisa paragrafla kaydet: '
+                return ('[Chat trace] If there is a meaningful outcome, record one short paragraph: '
                         'python3 vesper.py chat-trace write --harness ' + harness + ' --session ' + session +
-                        ' --file IZ_DOSYASI. Tarihle birlikte en cok 450 karakter; hassas bilgiyi ekleme. '
-                        'Kaydedilecek sonuc yoksa devam et. [kaydetme] bu oturumun iz ipuclarini susturur.\n')
+                        ' --file TRACE_FILE. At most 450 chars including date; do not include sensitive data. '
+                        'If there is nothing to record, continue. [kaydetme] silences trace hints for this session.\n')
     except Exception:
         pass
     return ''
@@ -366,7 +366,7 @@ def write(vault, state, harness, session, text, *, day=None, record=None, checkp
         with locked(engine):
             previous = engine.note_read(source)
             content = previous['content']
-            metadata = {'kind': 'note', 'title': 'Sohbet izleri ' + month,
+            metadata = {'kind': 'note', 'title': 'Chat traces ' + month,
                         'visibility': 'internal', 'remote_allowed': False, 'chat_trace': 1}
             if record is not None:
                 # A process can exit after replacing the note and before updating its
@@ -388,8 +388,8 @@ def write(vault, state, harness, session, text, *, day=None, record=None, checkp
                     value['backfill_digest'] = digest
                     atomic(path, json.dumps(value))
             if content is None:
-                body = ('# Sohbet izleri ' + month + '\n\n'
-                        'Kisa oturum ozetleri; ajan beyanidir, dogrulanmis karar kaydi degildir.\n\n' + paragraph + '\n')
+                body = ('# Chat traces ' + month + '\n\n'
+                        'Short session summaries; agent claims, not verified decision records.\n\n' + paragraph + '\n')
                 expected = render(metadata, body)
                 result = engine.note_edit({'source': source, 'expected_sha256': None,
                                            'content': expected})

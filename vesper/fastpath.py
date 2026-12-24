@@ -15,8 +15,8 @@ from pathlib import Path
 
 _URI_SAFE = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/")
 _SKIP_DIRS = frozenset({
-    ".git", ".obsidian", ".claude", ".codex", ".agents", ".kiro", ".opencode",
-    ".omp", ".pi", ".vesper-note-write", "__pycache__", "node_modules", ".venv",
+    ".git", ".obsidian", ".claude", ".codex", ".agents",
+    ".vesper-note-write", "__pycache__", "node_modules", ".venv",
 })
 _CONFIG_FILES = (
     ".vesper-preferences.json",

@@ -328,10 +328,7 @@ def _entry_identity(path):
 
 def _state_in_vault(state, vault):
     """By file identity too: another letter case or Unicode form of the vault folder is the vault."""
-    try:
-        from vesper.managed import within
-    except ImportError:  # an older beyin_v3_managed left beside this module by an interrupted update
-        return state.is_relative_to(vault)
+    from vesper.managed import within
     return within(state, vault)
 
 
@@ -430,8 +427,6 @@ def _sync_skills(vault, state, mode, *, skill_import=None):
                 hashes=[_tree(p,vault,cache) if exists else None for p,exists in zip(paths,present)]
                 if previous and any(h is None for h in hashes[:2]):
                     raise ValueError('one-sided removal requires review')
-                # Kiro is a derived mirror. Recreate a missing copy from a reviewed
-                # shared source, including after rollback from a Kiro-aware release.
                 changed={h for h in hashes if h and h!=previous}
                 if len(changed)>1:
                     raise ValueError('multiple skill versions changed')

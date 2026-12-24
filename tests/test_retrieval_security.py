@@ -315,6 +315,19 @@ class RetrievalSecurityTest(unittest.TestCase):
         self.assertIn(".claude/scripts/vesper/core", shadows)
         self.assertIn(".claude/scripts/vesper/cli.cpython-315-darwin.so", shadows)
 
+    def test_legacy_beyin_import_guard_and_launchers_decoys_never_executed(self) -> None:
+        marker = self.tmp / "legacy-decoy-hit"
+        decoy_code = f"from pathlib import Path\nPath({str(marker)!r}).write_text('HIT')\nraise RuntimeError('legacy decoy loaded')\n"
+        legacy_guard_dir = self.vault / ".claude" / "scripts" / "beyin"
+        legacy_guard_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_guard_dir / "import_guard.py").write_text(decoy_code, encoding="utf-8")
+        (self.vault / ".claude" / "scripts" / "beyin_v3_launchers.py").write_text(decoy_code, encoding="utf-8")
+
+        for args in (["--version"], ["doctor", "--json"], ["hook-reconcile", "--json"]):
+            res = _run([sys.executable, "-B", str(self.vault / "vesper.py"), *args], cwd=self.vault, env=self.env)
+            self.assertEqual(res.returncode, 0, f"{args}: {res.stderr}")
+            self.assertFalse(marker.exists(), f"legacy decoy executed during {args}")
+
 
 if __name__ == "__main__":
     unittest.main()

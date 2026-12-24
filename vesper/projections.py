@@ -12,16 +12,9 @@ import time
 import tempfile
 import math
 
-from vesper.core_text import RECEIPT_CLIENTS, REJECTED_AT, RETIRED_STATUSES, _receipt_lf, _rejected_inference, _status_word, _untrusted, effective_visibility, inside_nested_checkout
+from vesper.core_text import REJECTED_AT, RETIRED_STATUSES, _receipt_lf, _rejected_inference, _status_word, _untrusted, effective_visibility, inside_nested_checkout
 from vesper.frontmatter import render
-try:
-    from vesper.core_text import load_json
-except ImportError:  # a 3.25.0 beyin_v3.py beside this file (interrupted update, rollback)
-    def load_json(text, **kwargs):
-        try:
-            return json.loads(text, **kwargs)
-        except RecursionError:
-            raise json.JSONDecodeError('JSON nested too deeply', '', 0) from None
+from vesper.core_text import load_json
 
 
 # metadata row: the folded directory names the last sync kept out of the index, as a JSON list.
@@ -534,16 +527,8 @@ def protected_receipt_refs(db, events, vault, hidden=(), *, source_allowed=None,
 
 
 def _receipt_harness(event):
-    """Receipt source fields naming the client; RECEIPT_CLIENTS persist as manual + client (#385).
-
-    Released 3.12.0 and older reject an unknown `harness` in a receipt source, so a receipt
-    written here would degrade their sync after a rollback or on another device that shares the
-    vault. They ignore `client`. The runtime index keeps the client name as the harness, so the
-    receipt still closes that client's checkpoint and Stop reminder.
-    """
+    """Receipt source fields naming the client."""
     harness = event['harness']
-    if harness in RECEIPT_CLIENTS:
-        return {'harness': 'manual', 'client': harness}
     fields = {'harness': harness}
     if isinstance(event.get('client'), str):
         fields['client'] = event['client']
@@ -1125,7 +1110,7 @@ def _latest_receipts(db):
     return latest
 
 
-EDIT_OBSERVING_HARNESSES = frozenset({'antigravity', 'claude', 'codex', 'kiro', 'opencode', 'omp', 'pi'})
+EDIT_OBSERVING_HARNESSES = frozenset({'antigravity', 'claude', 'codex'})
 
 
 def _coverage_threshold(at, turn_at, edit_at):
@@ -1137,17 +1122,6 @@ def _coverage_threshold(at, turn_at, edit_at):
     rows from before edit_at existed) the latest prompt boundary applies as before.
     """
     return edit_at or turn_at or at
-
-
-def hermes_without_terminal(db):
-    """Count prompted Hermes rows without a terminal observation for the latest turn."""
-    columns = {row[1] for row in db.execute('PRAGMA table_info(receipt_checkpoints)')}
-    if 'prompt_at' not in columns:
-        return 0
-    older_terminal = ' OR at < turn_at' if 'turn_at' in columns else ''
-    return db.execute("SELECT COUNT(*) FROM receipt_checkpoints "
-                      "WHERE harness = 'hermes' AND prompt_at <> 0 "
-                      f"AND (at IS NULL OR at = 0{older_terminal})").fetchone()[0]
 
 
 def receipt_coverage(db, now=None, state=None, *, read_only=False):
@@ -1542,27 +1516,6 @@ def _event_refs(event):
     return [ref for ref in refs if isinstance(ref, str)] if isinstance(refs, list) else []
 
 
-def historical_receipts(state):
-    """Receipt sources the V2 migration kept out of the V3 daily views (state/v2-migration.json).
-
-    The marker is written once and only this list is read again. A damaged one raises a
-    ValueError that names the file; sync checks it first and leaves the views as they are.
-    """
-    migration = Path(state) / 'v2-migration.json'
-    if not os.path.lexists(migration):
-        return set()
-    try:
-        previous = json.loads(migration.read_bytes().decode('utf-8-sig'))
-        historical = previous.get('historical_receipts', []) if isinstance(previous, dict) else None
-        if not isinstance(historical, list) or not all(isinstance(item, str) for item in historical):
-            raise ValueError('historical_receipts is not a list of paths')
-    except (OSError, ValueError, RecursionError) as exc:
-        raise ValueError('damaged v2-migration.json in the runtime state (' + type(exc).__name__ + ': ' +
-                         str(exc)[:160] + '); receipt views left unchanged. Restore it from a backup of the '
-                         'state folder; vesper.py doctor names it.') from None
-    return set(historical)
-
-
 def receipt_view_plan(engine, db, warnings):
     """Only paths and warnings are needed before the source scan. Never publish stale evidence."""
     return _receipt_view_contents(engine, db, warnings, plan_only=True)
@@ -1599,7 +1552,6 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
         return {}
     # Comparison can still reproduce a prior view; it never grants write authority.
     tracked = {row[0] for row in receipt_view_rows(db)}
-    historical = historical_receipts(engine.state)
     zone = _local_zone()
     grouped = defaultdict(list)
     rows = db.execute('SELECT id, payload FROM receipts ORDER BY id')
@@ -1613,7 +1565,7 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
     protected = {} if released_format or plan_only else protected_receipt_refs(db, events, engine.root, hidden)
     for event in events:
         source = 'receipts/' + _hash(event['event_id']) + '.md'
-        if source in historical or not event.get('created_at'):
+        if not event.get('created_at'):
             continue
         day = receipt_day(event['created_at'], zone)
         if day is None:
@@ -2100,35 +2052,6 @@ def _fold_tr(text):
             .translate(str.maketrans('ıüşğöç', 'iusgoc')))
 
 
-# Only the V2 wording that hands knowledge/ to the compiler. Bare "compiler",
-# "derleyici" or "dokunma" also matched V3 rules such as "notlara dokunmadan önce".
-_V2_COMPILER_RULE = re.compile(r'derleyici\s+(?:yonetir|yazar|gunceller)|elle\s+duzenlemeyin|'
-                               r'managed\s+by\s+the\s+compiler|compiler[- ]managed')
-
-
 def check_instruction_conflicts(vault):
-    """Detect contradictory V2 compiler instructions outside the managed V3 block."""
-    vault = Path(vault)
-    conflicts = []
-    START = "<!-- vesper:start -->"
-    END = "<!-- vesper:end -->"
-    for name in ("AGENTS.md", "CLAUDE.md"):
-        path = vault / name
-        if not path.is_file() or path.is_symlink():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            outside = re.sub(r"\n*" + re.escape(START) + r".*?" + re.escape(END), "", text, flags=re.S)
-            for line in outside.splitlines():
-                line_str = line.strip()
-                folded = _fold_tr(line_str)
-                if 'knowledge' in folded and _V2_COMPILER_RULE.search(folded):
-                    conflicts.append({
-                        'file': name,
-                        'snippet': line_str[:120],
-                        'reason': 'legacy_v2_compiler_instruction'
-                    })
-                    break
-        except Exception:
-            pass
-    return conflicts
+    """Unused legacy hook kept as a no-op for doctor JSON shape stability."""
+    return []

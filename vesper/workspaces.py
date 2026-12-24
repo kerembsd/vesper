@@ -19,19 +19,8 @@ import re
 import tempfile
 import uuid
 
-try:
-    from vesper.core_text import load_json
-except ImportError:  # a 3.25.0 beyin_v3.py beside this file (interrupted update, rollback)
-    def load_json(text, **kwargs):
-        try:
-            return json.loads(text, **kwargs)
-        except RecursionError:
-            raise json.JSONDecodeError('JSON nested too deeply', '', 0) from None
-try:
-    from vesper.preferences import read_settings_bytes
-except ImportError:  # a 3.25.1 beyin_v3_preferences.py beside this file (interrupted update, rollback)
-    def read_settings_bytes(path):
-        return Path(path).read_bytes()
+from vesper.core_text import load_json
+from vesper.preferences import read_settings_bytes
 from vesper.projects import PROJECT_SCOPES_FILE, _save_project_scopes, read_project_scopes, _scope_entry_label, _scope_folder_exists, _scope_key, _scope_path
 
 WORKSPACES_FILE = ".vesper-workspaces.json"

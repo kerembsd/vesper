@@ -142,13 +142,13 @@ def _ago(seconds):
 
 
 def line(others, now):
-    """ASCII Turkish, like the other hook lines. `others` is newest first."""
+    """English notice for concurrent open sessions. `others` is newest first."""
     shown = ', '.join('#' + item['session'][:8] + ' (' + _ago(max(0, now - item['last_at'])) + ')'
                       for item in others[:MAX_SHOWN])
     rest = len(others) - MAX_SHOWN
-    return ("[Paralel oturum] Bu vault'ta " + str(len(others)) + ' oturum daha acik: ' + shown +
-            (' ve ' + str(rest) + ' tane daha' if rest > 0 else '') +
-            '. Ayni dosyaya dokunmadan once diskten yeniden oku; commit oncesi git status.\n')
+    return ("[Parallel session] " + str(len(others)) + ' other session(s) open in this vault: ' + shown +
+            (' and ' + str(rest) + ' more' if rest > 0 else '') +
+            '. Re-read from disk before editing the same file; check git status before committing.\n')
 
 
 def _state_key(state, create=False):

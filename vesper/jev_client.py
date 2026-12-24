@@ -409,10 +409,10 @@ class _NotSent(ValueError):
 
 
 def kill_source(vault):
-    """'file': jev.disabled stops every process of this state; 'env': BEYIN_JEV_DISABLE=1 stops
+    """'file': jev.disabled stops every process of this state; 'env': VESPER_JEV_DISABLE=1 stops
     only the processes that inherit it (a hook started without it still calls); else None."""
     if (Path(vault) / 'jev.disabled').exists(): return 'file'
-    return 'env' if os.environ.get('BEYIN_JEV_DISABLE') == '1' else None
+    return 'env' if os.environ.get('VESPER_JEV_DISABLE') == '1' else None
 
 
 def killed(vault):
@@ -1549,8 +1549,8 @@ def set_mode(vault, mode=None, enable=(), disable=(), provider=None, laya=None):
             missing = provider == 'vercel' and _vercel_missing(supplied, _variables(supplied, ('VERCEL_API_KEY', 'VERCEL_BASE_URL')))
             if missing:
                 error = ValueError('vercel_pair_missing')
-                error.beyin_hint = ('Eksik ya da kullanilamaz: ' + ', '.join(missing) + '. Vercel secimi artik VERCEL_API_KEY ve VERCEL_BASE_URL '
-                                    'ister. Hicbir sey degismedi: eski ayariniz calismaya devam eder, acip kapatmak icin --provider vermeyin.')
+                error.vesper_hint = ('Missing or unusable: ' + ', '.join(missing) + '. Selecting Vercel requires both VERCEL_API_KEY and VERCEL_BASE_URL. '
+                                     'Nothing changed: your previous setting remains active; omit --provider to toggle on/off.')
                 raise error
             supplied.pop('base_url', None)
         supplied['provider']=provider

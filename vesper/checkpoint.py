@@ -20,7 +20,7 @@ from vesper.learning import stage_candidate
 from vesper.writelog import receipt_evidence_for, touched
 from vesper.writelog_db import session_key
 from vesper.parallel import receipt_session
-import vesper.chat_trace as beyin_v3_chat_trace
+import vesper.chat_trace as chat_trace
 
 _MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 _EMPTY_THREADS_PLACEHOLDER = "No open threads recorded yet."
@@ -190,7 +190,7 @@ def _line_headings(content, level):
 
 
 def _prepare_card(content, card, session, now):
-    label = (card.get("label") or card.get("title") or "oturum").strip() or "oturum"
+    label = (card.get("label") or card.get("title") or "session").strip() or "session"
     if label.splitlines() != [label]:
         raise ValueError("checkpoint card label must be one line")
     body = card.get("body", "").strip().replace("\r\n", "\n").replace("\r", "\n")
@@ -648,7 +648,7 @@ def run_checkpoint(sync, vault, state, request, harness=None, session=None, dry_
                 sess_id = session or "cli"
                 harness_val = harness or "claude"
                 key = _step_key(sess_id, "chat-trace", harness_val, " ".join(chat_trace_data.split()))
-                trace_res = beyin_v3_chat_trace.write(
+                trace_res = chat_trace.write(
                     vault, state, harness_val, sess_id, chat_trace_data, checkpoint_key=key,
                     secret_policy=getattr(sync, 'secret_policy', None)
                 )

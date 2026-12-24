@@ -563,18 +563,18 @@ def hook_cap_warning(vault, payload, cap=DEFAULT_CAP, harness=None, state=None):
                          'yerinde kalsin.\n' % (display_name(relative), words, words - cap))
             continue
         # Tailor advice by file type
-        advice = ('dosya tek soruyu cevapliyorsa birak; birden fazla soruyu cevapliyorsa '
-                  'alt dosyaya bol ve notlar arasina [[wikilink]] ile bagla.')
+        advice = ('if the file answers one question, leave it as-is; if it answers multiple, '
+                  'split it into focused notes and connect them with [[wikilink]].')
         rel_lower = relative.lower()
         if rel_lower.startswith('tasks/') or rel_lower.startswith('gorevler/'):
-            advice = ('gorev notu cok uzun; aciklama kisaltip [[wikilink]] ile detay notuna bagla, '
-                      'veya gorevi alt gorevlere bol.')
+            advice = ('task note is very long; shorten the description and link details via [[wikilink]], '
+                      'or split into subtasks.')
         elif rel_lower.startswith('receipts/') or rel_lower.startswith('makbuz/'):
-            advice = ('makbuz ozeti cok uzun; ozeti kisaltip detaylari iliskili notlara [[wikilink]] ile bagla. '
-                      'Makbuz sadece ozet tutar, detay kaynakta kalir.')
+            advice = ('receipt summary is very long; shorten it and link details to related notes via [[wikilink]]. '
+                      'A receipt holds only a summary; details belong in sources.')
         elif rel_lower.startswith('daily/') or rel_lower.startswith('gunluk/'):
-            advice = ('gunluk kayit cok uzun; o gun icin ozet tut, detaylari konu notlarina [[wikilink]] ile bagla.')
-        lines.append('Buyuk not: %s %d kelime - %d kelime tavan uzerinde. Bolum SINYALI, emir degil: '
+            advice = ('daily note is very long; keep a summary for the day and link details to topic notes via [[wikilink]].')
+        lines.append('Large note: %s %d words - %d words over cap. Split SIGNAL, not a mandate: '
                      '%s\n' % (display_name(relative), words, words - cap, advice))
     return ''.join(lines)
 

@@ -16,7 +16,7 @@ import sys
 import time
 
 from vesper.util import _SE_DACL_AUTO_INHERITED, _windows_security_descriptor, _windows_label, _windows_owner_name, _copy_windows_security_metadata, _check_windows_replacement_metadata
-from vesper.bridge_paths import _POWERSHELL_GUARD_RE, _PS_ESCAPE, _PS_QUOTES, _check_snapshot, _decoded_command, _global_json_snapshot, _global_json_stamp, _global_json_stat, _owner_binding, _powershell_literal, _powershell_unescape, _read_global_settings, _same_directory, _settings_snapshot, bridge_roots, global_hook_path, global_opencode_plugin_path, hook_arguments, origin, refused_root, repo_root, working_directory
+from vesper.bridge_paths import _POWERSHELL_GUARD_RE, _PS_ESCAPE, _PS_QUOTES, _check_snapshot, _decoded_command, _global_json_snapshot, _global_json_stamp, _global_json_stat, _owner_binding, _powershell_literal, _powershell_unescape, _read_global_settings, _same_directory, _settings_snapshot, bridge_roots, global_hook_path, hook_arguments, origin, refused_root, repo_root, working_directory
 
 
 def _bridge_shim_path():
@@ -230,17 +230,17 @@ def project_context(vault, state, project_id, project_name, budget=1200, today_i
     if not summary and not current and not other_due:
         return ''
     header = f'Project context ({project_name}):'
-    tail = f'(bu proje disinda {other_due} tarihi gelmis gorev)' if other_due else ''
+    tail = f'({other_due} due task(s) outside this project)' if other_due else ''
     room = budget - len(header) - (len(tail) + 1 if tail else 0)
     body = []
     if summary:
         # With due tasks present, continuity gets at most half of the room so tasks are not crowded out.
-        clipped = _one_line(summary, min(600, room // 2 if current else room) - len('Son kayit: ') - 1)
+        clipped = _one_line(summary, min(600, room // 2 if current else room) - len('Latest note: ') - 1)
         if clipped:
-            body.append('Son kayit: ' + clipped)
+            body.append('Latest note: ' + clipped)
             room -= len(body[-1]) + 1
     if current:
-        heading, note_room = 'Tarihi gelen gorevler:', len('(+999 tarihi gelen gorev sigmadi)') + 1
+        heading, note_room = 'Due tasks:', len('(+999 due task(s) omitted)') + 1
         room -= len(heading) + 1 + note_room  # heading and a possible omission note are reserved
         task_lines = []
         for due, title, action in sorted(current):
@@ -252,7 +252,7 @@ def project_context(vault, state, project_id, project_name, budget=1200, today_i
         if task_lines:
             body.extend([heading, *task_lines])
         if omitted:
-            body.append(f'(+{omitted} tarihi gelen gorev sigmadi)' if not task_lines else f'(+{omitted} gorev sigmadi)')
+            body.append(f'(+{omitted} due task(s) omitted)' if not task_lines else f'(+{omitted} omitted)')
     if tail:
         body.append(tail)
     if not body:
@@ -309,11 +309,6 @@ def global_gemini_md_path(home=None):
     return base / '.gemini/config/GEMINI.md'
 
 
-
-
-def global_opencode_settings_path(home=None):
-    """The bridge command and roots, beside (not inside) the folder OpenCode imports plugins from."""
-    return global_opencode_plugin_path(home=home).parent.parent / 'vesper-bridge.json'
 
 
 # The markers count only on a line of their own: an earlier release wrote project roots inside
@@ -582,36 +577,31 @@ def _write_global_json(path, data, *, expected=None):
 
 def bridge_owner(harness, state=None, home=None):
     """Return one verified binding, or classify absent, unidentified, or mixed records."""
-    target = (global_opencode_settings_path(home=home) if harness == 'opencode'
-              else global_hook_path(harness, home=home))
+    target = global_hook_path(harness, home=home)
     _, settings = _settings_snapshot(target)
     return _bridge_owner(harness, state, settings)
 
 
 def _bridge_owner(harness, state, settings, vault=None):
     """With a vault, this state's bridge that calls another vault still installed (a copy that kept
-    the state pin, not a move) is 'other', as in Kapı (#765)."""
+    the state pin, not a move) is 'other', as in gate (#765)."""
     my_state = Path(state).resolve() if state is not None else None
     bindings = set()
-    if harness == 'opencode':
-        if settings.get('managed_by') == OPENCODE_MANAGED:
-            bindings.add(_owner_binding(settings.get('command')))
-    else:
-        key = 'vesper-bridge' if harness == 'antigravity' else 'hooks'
-        events = settings.get(key, {})
-        for groups in events.values() if isinstance(events, dict) else ():
-            for group in groups if isinstance(groups, list) else ():
-                handlers = group.get('hooks', [group]) if isinstance(group, dict) else ()
-                for handler in handlers if isinstance(handlers, list) else ():
-                    if not isinstance(handler, dict):
-                        continue
-                    commands = [handler[field] for field in ('command', 'commandWindows') if field in handler]
-                    managed = ['vesper_bridge.py' in _decoded_command(command) for command in commands]
-                    if any(managed):
-                        bindings.update(_owner_binding(hook_arguments(command)) if own else None
-                                        for command, own in zip(commands, managed))
-        if harness == 'antigravity' and key in settings and not bindings:
-            bindings.add(None)
+    key = 'vesper-bridge' if harness == 'antigravity' else 'hooks'
+    events = settings.get(key, {})
+    for groups in events.values() if isinstance(events, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            handlers = group.get('hooks', [group]) if isinstance(group, dict) else ()
+            for handler in handlers if isinstance(handlers, list) else ():
+                if not isinstance(handler, dict):
+                    continue
+                commands = [handler[field] for field in ('command', 'commandWindows') if field in handler]
+                managed = ['vesper_bridge.py' in _decoded_command(command) for command in commands]
+                if any(managed):
+                    bindings.update(_owner_binding(hook_arguments(command)) if own else None
+                                    for command, own in zip(commands, managed))
+    if harness == 'antigravity' and key in settings and not bindings:
+        bindings.add(None)
 
     if not bindings:
         status = 'absent'
@@ -684,32 +674,6 @@ def global_bridge_paths(vault: Path, state: Path, only_harness=None, home=None) 
                         entry = {'harness': harness, 'event': event, 'reason': reason}
                         if not same and entry not in stale:
                             stale.append(entry)
-    # OpenCode's global bridge is a managed plugin plus a JSON settings file,
-    # rather than a hook command embedded in client settings.
-    try:
-        opencode_settings = global_opencode_settings_path(home=home)
-        data = json.loads(opencode_settings.read_text(encoding='utf-8-sig'))
-    except (OSError, ValueError, UnicodeError):
-        data = None
-    if only_harness in (None, 'opencode') and isinstance(data, dict) and data.get('managed_by') == 'vesper-bridge':
-        command = data.get('command')
-        if isinstance(command, list) and all(isinstance(value, str) for value in command):
-            values = {}
-            for flag in ('--state', '--vault'):
-                if command.count(flag) == 1 and command.index(flag) < len(command) - 1:
-                    values[flag] = command[command.index(flag) + 1]
-            script = command[0] if command else None
-            if (isinstance(script, str) and len(values) == 2 and
-                    Path(values['--state']).is_absolute() and
-                    Path(values['--state']).resolve() == owner):
-                checked += 1
-                same_vault = Path(values['--vault']).resolve() == here
-                same_script = (Path(script).resolve() == (here / '.claude/scripts/vesper_bridge.py').resolve()
-                                and Path(script).is_file())
-                for reason, same in (('other_vault', same_vault), ('other_script', same_script)):
-                    entry = {'harness': 'opencode', 'event': 'global', 'reason': reason}
-                    if not same and entry not in stale:
-                        stale.append(entry)
     if not checked:
         return None
     result = {'status': 'stale' if stale else 'ok', 'checked': checked}
@@ -788,235 +752,6 @@ def remove_gemini_md(home=None):
     return 1
 
 
-OPENCODE_MARKER = '// vesper-bridge: installer-owned, removed by --uninstall'
-OPENCODE_MANAGED = 'vesper-bridge'
-
-OPENCODE_PLUGIN = r'''// vesper-bridge: installer-owned, removed by --uninstall.
-// OpenCode loads this global plugin in every directory; the bridge itself stays
-// silent inside a vault and outside the project roots it was installed for.
-import { execFile } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-
-// A running OpenCode service can keep serving the module it imported after this file is
-// rewritten (seen on 2.2.6), so the interpreter, bridge command and project roots live in
-// a managed file read on every event: other roots or an uninstall apply to the next event.
-const SETTINGS = fileURLToPath(new URL("../vesper-bridge.json", import.meta.url))
-const TIMEOUT = process.platform === "win32" ? 20000 : 6000
-
-function settings() {
-  try {
-    const data = JSON.parse(readFileSync(SETTINGS, "utf8").replace(/^\uFEFF/, ""))
-    const valid = data?.managed_by === "vesper-bridge" && typeof data.python === "string" && data.python &&
-      Array.isArray(data.command) && data.command.length && data.command.every((value) => typeof value === "string")
-    return valid ? data : null
-  } catch {
-    return null
-  }
-}
-
-function runBridge(payload) {
-  // Fail open: missing settings or interpreter, timeout or invalid output means no context.
-  const bridge = settings()
-  if (!bridge) return Promise.resolve("")
-  return new Promise((resolve) => {
-    try {
-      const child = execFile(bridge.python, bridge.command, { timeout: TIMEOUT, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-        env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" } },
-        (error, stdout) => {
-          try {
-            const text = error ? "" : JSON.parse(String(stdout || "{}"))?.hookSpecificOutput?.additionalContext
-            resolve(typeof text === "string" ? text : "")
-          } catch {
-            resolve("")
-          }
-        })
-      child.on("error", () => resolve(""))
-      child.stdin.on("error", () => {})
-      child.stdin.end(JSON.stringify(payload))
-    } catch {
-      resolve("")
-    }
-  })
-}
-
-// The session's own folder: 2.x keeps it under location (checked on 2.0.18 and 2.2.6),
-// 1.x on the session itself.
-function directoryOf(value) {
-  const directory = value?.location?.directory ?? value?.directory
-  return typeof directory === "string" && directory ? directory : undefined
-}
-
-// Only the four lifecycle boundaries the bridge forwards; the project comes from the
-// session directory, never from the directory the OpenCode service was started in.
-function lifecycle(infoOf) {
-  const sessions = new Map()
-  const send = (event, id) => {
-    const info = sessions.get(id)
-    // Without a session folder the bridge would see the service's own directory: send nothing.
-    return info?.cwd ? runBridge({ hook_event_name: event, session_id: id, cwd: info.cwd }) : Promise.resolve("")
-  }
-  const tracked = (id) => {
-    const info = typeof id === "string" && id ? sessions.get(id) : undefined
-    return info && !info.child ? info : undefined
-  }
-  async function open(id) {
-    if (!sessions.has(id)) {
-      let info = {}
-      try {
-        info = (await infoOf(id)) || {}
-      } catch {}
-      // Sub-agent sessions never submit receipts; tracking them would report false gaps.
-      sessions.set(id, { child: Boolean(info.child), cwd: info.cwd, start: null, ended: false })
-    }
-    return sessions.get(id)
-  }
-  return {
-    sessions,
-    tracked,
-    async message(id) {
-      if (typeof id !== "string" || !id) return
-      const info = await open(id)
-      if (info.child || info.start !== null) return
-      info.start = await send("SessionStart", id)
-    },
-    // SessionStart context stays for the whole session.
-    context(id) {
-      const info = tracked(id)
-      return info && info.start ? [info.start] : []
-    },
-    async compact(id) {
-      if (tracked(id)) await send("PreCompact", id)
-    },
-    async stop(id) {
-      if (tracked(id)) await send("Stop", id)
-    },
-    async end(id) {
-      const info = tracked(id)
-      if (info && !info.ended) {
-        info.ended = true
-        await send("SessionEnd", id)
-      }
-      sessions.delete(id)
-    },
-  }
-}
-
-// OpenCode 1.x: a factory returning named hooks.
-export const VesperBridge = async ({ client, directory } = {}) => {
-  const core = lifecycle(async (id) => {
-    let session
-    try {
-      session = (await client?.session?.get?.({ path: { id } }))?.data
-    } catch {}
-    return { child: session?.parentID, cwd: directoryOf(session) ?? directoryOf({ directory }) }
-  })
-  return {
-    "chat.message": async (input) => {
-      await core.message(input?.sessionID)
-    },
-    "experimental.chat.system.transform": async (input, output) => {
-      if (Array.isArray(output?.system)) output.system.push(...core.context(input?.sessionID))
-    },
-    "experimental.session.compacting": async (input) => {
-      await core.compact(input?.sessionID)
-    },
-    event: async ({ event } = {}) => {
-      if (event?.type === "session.idle") await core.stop(event.properties?.sessionID)
-      else if (event?.type === "session.deleted") await core.end(event.properties?.info?.id)
-    },
-  }
-}
-
-// OpenCode 2.x ends a turn with an execution event and no longer emits session.idle;
-// idle stays accepted so a release that brings it back cannot double Stop.
-const TURN_END = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle"])
-
-// OpenCode 2.x: setup(ctx) registers hooks on the context and returns a cleanup.
-async function setup(ctx) {
-  const core = lifecycle(async (id) => {
-    let session
-    try {
-      session = await ctx?.session?.get?.({ sessionID: id })
-    } catch {}
-    return { child: session?.parentID, cwd: directoryOf(session) ?? directoryOf(ctx) }
-  })
-  const hook = async (register) => {
-    try {
-      await register()
-    } catch {}
-  }
-
-  await hook(() => ctx.session.hook("prompt", async (event) => {
-    await core.message(event?.sessionID)
-    const info = core.tracked(event?.sessionID)
-    if (info) info.awaitingStop = true
-  }))
-  await hook(() => ctx.session.hook("context", async (event) => {
-    if (Array.isArray(event?.system))
-      for (const text of core.context(event?.sessionID)) event.system.push({ type: "text", text })
-  }))
-  await hook(() => ctx.session.hook("compaction", async (event) => {
-    await core.compact(event?.sessionID)
-  }))
-
-  const controller = new AbortController()
-  ;(async () => {
-    try {
-      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-        const id = event?.data?.sessionID
-        const info = core.tracked(id)
-        if (TURN_END.has(event?.type) && info?.awaitingStop) {
-          info.awaitingStop = false
-          await core.stop(id)
-        } else if (event?.type === "session.deleted") await core.end(id)
-      }
-    } catch {}
-  })()
-
-  // The background service outlives any client, so SessionEnd also comes from cleanup.
-  return async () => {
-    controller.abort()
-    await Promise.all([...core.sessions.keys()].map((id) => core.end(id)))
-  }
-}
-
-// 2.x reads { id, setup }; 1.x (1.3.4+) reads { id, server } and ignores setup.
-export default { id: "vesper-bridge", server: VesperBridge, setup }
-'''
-
-
-def opencode_plugin_content():
-    """The same module for every install; what changes per install is in the settings file."""
-    return OPENCODE_PLUGIN
-
-
-def opencode_settings_content(vault, state, roots, events, context_chars):
-    command = [str(_bridge_shim_path()), '--vault', str(vault),
-               '--state', str(state), '--harness', 'opencode', '--context-chars', str(context_chars)]
-    for root in roots:
-        command.extend(['--project-root', str(root)])
-    for event in events:
-        command.extend(['--event', event])
-    return json.dumps({'managed_by': OPENCODE_MANAGED, 'schema': 1, 'python': sys.executable, 'command': command},
-                      indent=2, ensure_ascii=False) + '\n'
-
-
-def _managed_opencode_file(path):
-    """Only files this bridge wrote are replaced or removed; anything else at the path is preserved."""
-    try:
-        text = path.read_text(encoding='utf-8')
-    except (OSError, ValueError):
-        return False
-    if path.suffix == '.js':
-        return OPENCODE_MARKER in text
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return False
-    return isinstance(data, dict) and data.get('managed_by') == OPENCODE_MANAGED
-
-
 def _state_in_vault(state, vault):
     """By file identity too: another letter case or Unicode form of the vault folder is the vault."""
     try:
@@ -1026,11 +761,7 @@ def _state_in_vault(state, vault):
     return within(state, vault)
 
 
-
-
-
-
-def install_bridge(vault, state, harness, roots, events=None, context_chars=1500, home=None, *, replace=False, kapi=False, openbot_db=None):
+def install_bridge(vault, state, harness, roots, events=None, context_chars=1500, home=None, *, replace=False, kapi=False):
     """kapi=True (`vesper.py gate setup`): no --project-root at all, the bridge serves the folders linked
     in <state>/kapi.json. A bridge from before gate answers quietly for such a command line."""
     vault = Path(vault).expanduser().resolve()
@@ -1051,7 +782,7 @@ def install_bridge(vault, state, harness, roots, events=None, context_chars=1500
     events = list(dict.fromkeys(events or EVENTS))
 
     target = global_hook_path(harness, home=home)
-    settings_path = global_opencode_settings_path(home=home) if harness == 'opencode' else target
+    settings_path = target
     snapshot, data = _settings_snapshot(settings_path)
     owner_info = _bridge_owner(harness, state, data, vault)
     if owner_info['state'] in ('unidentified', 'mixed'):
@@ -1061,48 +792,6 @@ def install_bridge(vault, state, harness, roots, events=None, context_chars=1500
         if not replace:
             raise ValueError(f'Global bridge for {harness} is already owned by another vault ({owner_info["owner_state"]}); use --replace to overwrite')
         replaced_owner = owner_info['owner_state']
-
-    if harness == 'opencode':
-        plugin_snapshot = _global_json_snapshot(target)
-        files = ((settings_path, snapshot, data.get('managed_by') == OPENCODE_MANAGED,
-                  opencode_settings_content(vault, state, roots, events, context_chars)),
-                 (target, plugin_snapshot, _managed_opencode_file(plugin_snapshot[0]),
-                  opencode_plugin_content()))
-        for path, previous, managed, _ in files:
-            if path.is_symlink() or (previous[1] is not None and not managed):
-                raise ValueError(f'{path.name} exists and is not managed; preserved')
-        from vesper.util import atomic
-        snapshots = {path: previous for path, previous, _, _ in files}
-
-        def check_files():
-            for path, expected in snapshots.items():
-                if path.is_symlink():
-                    raise OSError('Global bridge path changed before write')
-                _check_snapshot(path, expected)
-
-        check_files()
-        # Settings first: a running plugin reads them on the next event.
-        for path, previous, _, content in files:
-            if previous[1] is None or path.read_bytes() != content.encode('utf-8'):
-                check_files()
-                _backup_file(path)
-                atomic(path, content, before_replace=check_files)
-                new_snapshot = _global_json_snapshot(path)
-                if path.read_bytes() != content.encode('utf-8'):
-                    raise OSError('Global bridge path changed after write')
-                _check_snapshot(path, new_snapshot)
-                snapshots[path] = new_snapshot
-        result = {
-            'status': 'installed',
-            'harness': harness,
-            'hook_file': str(target),
-            'gemini_md': None,
-            'events': events,
-            'project_roots': [str(r) for r in roots],
-        }
-        if replaced_owner:
-            result['replaced_owner'] = replaced_owner
-        return result
     if harness == 'antigravity':
         events = [event for event in events if event in ANTIGRAVITY.values()]
         if not events:
@@ -1171,11 +860,11 @@ def uninstall_bridge(harness, home=None, *, state=None, roots=None, vault=None):
     if harness not in ('claude', 'codex', 'antigravity'):
         raise ValueError(f'Unsupported harness: {harness}')
     target = global_hook_path(harness, home=home)
-    settings_path = global_opencode_settings_path(home=home) if harness == 'opencode' else target
+    settings_path = target
     snapshot, data = _settings_snapshot(settings_path)
     owner = _bridge_owner(harness, state, data, vault)['state'] if state is not None else None
     if state is not None and owner != 'mine':
-        # With no Beyin handler left at all, the GEMINI.md block has no owner to keep it.
+        # With no Vesper handler left at all, the GEMINI.md block has no owner to keep it.
         orphan = remove_gemini_md(home=home) if harness == 'antigravity' and owner == 'absent' else 0
         result = {
             'status': 'uninstalled', 'harness': harness, 'hook_file': str(target), 'removed_count': orphan,
@@ -1184,26 +873,6 @@ def uninstall_bridge(harness, home=None, *, state=None, roots=None, vault=None):
             result['gemini_md_manual_cleanup'] = str(global_gemini_md_path(home=home))
         return result
     removed_count = 0
-    if harness == 'opencode':
-        plugin_snapshot = _global_json_snapshot(target)
-        plugin_managed = _managed_opencode_file(plugin_snapshot[0])
-        settings_managed = data.get('managed_by') == OPENCODE_MANAGED
-        _check_snapshot(settings_path, snapshot)
-        _check_snapshot(target, plugin_snapshot)
-        # Preserve foreign or linked files. Scoped removal requires proof from the settings
-        # before removing the adapter even when its managed marker is present.
-        if settings_managed and not settings_path.is_symlink():
-            settings_path.unlink()
-            removed_count += 1
-            snapshot = (snapshot[0], None)
-        if plugin_managed and not target.is_symlink() and (state is None or removed_count):
-            _check_snapshot(settings_path, snapshot)
-            _check_snapshot(target, plugin_snapshot)
-            target.unlink()
-            removed_count += 1
-        return {
-            'status': 'uninstalled', 'harness': harness, 'hook_file': str(target), 'removed_count': removed_count,
-        }
     if snapshot[1] is not None:
         if isinstance(data, dict):
             modified = False
@@ -1271,14 +940,14 @@ def _runtime_pin_bytes(vault):
     """
     path = os.path.join(vault, '.vesper-runtime.json')
     if not stat.S_ISREG(os.stat(path).st_mode):
-        raise OSError('.vesper-runtime.json normal bir dosya degil')
+        raise OSError('.vesper-runtime.json is not a regular file')
     descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0))
     with open(descriptor, 'rb') as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise OSError('.vesper-runtime.json normal bir dosya degil')
+            raise OSError('.vesper-runtime.json is not a regular file')
         data = stream.read(RUNTIME_PIN_BYTES + 1)
     if len(data) > RUNTIME_PIN_BYTES:
-        raise ValueError('.vesper-runtime.json beklenenden buyuk')
+        raise ValueError('.vesper-runtime.json is larger than expected')
     return data
 
 
@@ -1414,13 +1083,6 @@ def _main(argv=None):
             return 0
 
         if args.print_config:
-            if args.harness == 'opencode':
-                print(json.dumps({'plugin': str(global_opencode_plugin_path()), 'content': opencode_plugin_content(),
-                                  'settings': str(global_opencode_settings_path()),
-                                  'settings_content': opencode_settings_content(vault, state, roots, events,
-                                                                                args.context_chars)},
-                                 indent=2, ensure_ascii=False))
-                return 0
             command = [sys.executable, str(_bridge_shim_path()), '--vault', str(vault),
                        '--state', str(state), '--harness', args.harness, '--context-chars', str(args.context_chars)]
             for root in roots:
@@ -1477,10 +1139,6 @@ def _main(argv=None):
             payload.update(hook_event_name=ANTIGRAVITY_NATIVE[native], session_id=conversation)
         event = payload.get('hook_event_name')
         if event not in handled_events(args.harness, events) or payload.get('no_memory') is True or os.environ.get('VESPER_INTERNAL') or os.environ.get('VESPER_SKIP') == '1':
-            print(quiet); return 0
-        # The OpenCode service runs in its own directory (home on 2.x) for every session: only the
-        # session folder the plugin sends may select a project root, never the process directory.
-        if args.harness == 'opencode' and not isinstance(payload.get('cwd'), str):
             print(quiet); return 0
         cwd = working_directory(payload, args.harness)
         if not isinstance(payload.get('session_id'), str) or payload['session_id'] in ('', 'unknown'):

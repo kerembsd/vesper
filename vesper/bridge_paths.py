@@ -127,8 +127,6 @@ def _powershell_unescape(value):
 
 
 def global_hook_path(harness, home=None):
-    if harness == 'opencode':
-        return global_opencode_plugin_path(home=home)
     if home is not None:
         base = Path(home).resolve()
         if harness == 'antigravity':
@@ -149,14 +147,6 @@ def global_hook_path(harness, home=None):
         return Path(custom).resolve() / 'settings.json' if custom else Path.home().resolve() / '.claude/settings.json'
     else:
         raise ValueError(f'Unsupported harness: {harness}')
-
-
-def global_opencode_plugin_path(home=None):
-    if home is not None:
-        config = Path(home).resolve() / '.config'
-    else:
-        config = Path(os.environ.get('XDG_CONFIG_HOME') or (Path.home() / '.config')).resolve()
-    return config / 'opencode/plugins/vesper-bridge.js'
 
 
 def _global_json_stat(path):

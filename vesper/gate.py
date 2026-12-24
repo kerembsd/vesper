@@ -522,22 +522,18 @@ def _hook_info(harness, state):
     --project-root list and the bridge scripts its commands run."""
     import vesper.bridge as bridge
     try:
-        if harness == 'opencode':
-            _, settings = bridge._settings_snapshot(bridge.global_opencode_settings_path())
-            commands = [settings.get('command')] if settings.get('managed_by') == bridge.OPENCODE_MANAGED else []
-        else:
-            _, settings = bridge._settings_snapshot(bridge.global_hook_path(harness))
-            events = settings.get('vesper-bridge' if harness == 'antigravity' else 'hooks', {})
-            commands = []
-            for groups in events.values() if isinstance(events, dict) else ():
-                for group in groups if isinstance(groups, list) else ():
-                    handlers = group.get('hooks', [group]) if isinstance(group, dict) else ()
-                    for handler in handlers if isinstance(handlers, list) else ():
-                        if isinstance(handler, dict):
-                            for field in ('command', 'commandWindows'):
-                                command = handler.get(field)
-                                if 'vesper_bridge.py' in bridge._decoded_command(command):
-                                    commands.append(bridge.hook_arguments(command))
+        _, settings = bridge._settings_snapshot(bridge.global_hook_path(harness))
+        events = settings.get('vesper-bridge' if harness == 'antigravity' else 'hooks', {})
+        commands = []
+        for groups in events.values() if isinstance(events, dict) else ():
+            for group in groups if isinstance(groups, list) else ():
+                handlers = group.get('hooks', [group]) if isinstance(group, dict) else ()
+                for handler in handlers if isinstance(handlers, list) else ():
+                    if isinstance(handler, dict):
+                        for field in ('command', 'commandWindows'):
+                            command = handler.get(field)
+                            if 'vesper_bridge.py' in bridge._decoded_command(command):
+                                commands.append(bridge.hook_arguments(command))
     except (OSError, ValueError):
         return 'unreadable'
     roots, scripts, mine = [], [], False
@@ -621,7 +617,7 @@ def _config_home(harness):
         return Path(custom) if custom else home / '.codex'
     if harness == 'antigravity':
         return home / '.gemini'
-    return Path(os.environ.get('XDG_CONFIG_HOME') or (home / '.config')) / 'opencode'
+    raise ValueError(f'Unsupported harness: {harness}')
 
 
 def skill_path(harness):
@@ -633,7 +629,7 @@ def skill_path(harness):
         return home / '.agents' / 'skills' / SKILL / 'SKILL.md'
     if harness == 'antigravity':
         return home / '.gemini' / 'config' / 'skills' / SKILL / 'SKILL.md'
-    return _config_home('opencode') / 'skills' / SKILL / 'SKILL.md'
+    raise ValueError(f'Unsupported harness: {harness}')
 
 
 def skill_text(vault):

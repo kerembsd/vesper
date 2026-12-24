@@ -197,7 +197,7 @@ def _format_jev_row(result: dict) -> str:
     mode = jev.get("mode", "off")
     provider = jev.get("provider")
     if jev.get("kill_switch_source") == "env" and jev.get("saved_mode", "off") != "off":
-        return "disabled in shell (BEYIN_JEV_DISABLE=1)"
+        return "disabled in shell (VESPER_JEV_DISABLE=1)"
     if mode == "off":
         return "off (optional)"
     if provider == "laya" and mode in ("shadow", "on"):

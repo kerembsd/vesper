@@ -1338,7 +1338,6 @@ _INVISIBLE = ('\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f'
               '\U0001d173-\U0001d17a\U000e0000-\U000e0fff')
 _LEAD = rf'(?:[^\S{_BREAK_CLASS}]|[{_INVISIBLE}])*'
 _HEADER_LINES = ('Latest receipt (', 'Receipt session=', 'Vesper source-backed context',
-                 'V3 source-backed context',
                  "This session's own handoff card", 'Project rules [', 'Referenced writes at submission:')
 
 

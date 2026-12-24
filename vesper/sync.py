@@ -25,7 +25,7 @@ if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
 
 from vesper.core import MemoryStore
-from vesper.core_text import receipt_forgotten, HARNESSES, MAX_RECEIPT_LINKS, RECEIPT_CLIENT_NAME, RECEIPT_CLIENTS, REJECTED_AT, RETIRED_STATUSES, VALID_VISIBILITIES, ReceiptConflict, RevisionConflict, _fold_privacy_token, _json, _receipt_lf, _receipt_same_summary, inside_nested_checkout, _marker, _path_redirected, _plain_link, _rejected_inference, _rejection_kind, _status_word, agent_sync_warnings, normalize_privacy_metadata, normalize_trust_metadata, rejected_dependents, resolve_supersedes
+from vesper.core_text import receipt_forgotten, HARNESSES, MAX_RECEIPT_LINKS, RECEIPT_CLIENT_NAME, REJECTED_AT, RETIRED_STATUSES, VALID_VISIBILITIES, ReceiptConflict, RevisionConflict, _fold_privacy_token, _json, _receipt_lf, _receipt_same_summary, inside_nested_checkout, _marker, _path_redirected, _plain_link, _rejected_inference, _rejection_kind, _status_word, agent_sync_warnings, normalize_privacy_metadata, normalize_trust_metadata, rejected_dependents, resolve_supersedes
 from vesper.source_paths import EXCLUDED_DIRS, EXCLUDED_FILES, scan_skips_dir, scan_skips_file, stamped_copy
 from vesper.index import applied_keys, dir_key, exclusions as index_exclusions, path_excluded, prune as prune_excluded, root_applied_keys, root_keys
 from vesper.hygiene import sensitive_excluded, sensitive_source
@@ -35,21 +35,7 @@ from vesper.secret_health import OutsideSecretRefused, record as record_redactio
 from vesper.note_metadata import NoteReplacementRefused, atomic_note, staged_note
 from vesper.note_fs import NoteConflict, locked as note_locked, _unlinked, _fsync_parent, validate_source_name, decode_utf8, require_utf8_text, require_utf8_values
 from vesper.notes import refuse_unicode_alias, read as note_read_source, apply as note_apply_edits
-try:
-    # the bounds MemoryStore._validate applies
-    from vesper.core_text import MAX_RECORD_DEPTH, MAX_REVISION, _check_record_depth
-except ImportError:  # a 3.25.0 beyin_v3.py beside this file (interrupted update, rollback): same bounds
-    MAX_RECORD_DEPTH = 64
-    MAX_REVISION = 2 ** 53 - 1
-
-    def _check_record_depth(record, label='record', limit=MAX_RECORD_DEPTH):
-        stack = [(record, 1)]
-        while stack:
-            value, depth = stack.pop()
-            if depth > limit:
-                raise ValueError('%s nested too deeply (at most %d levels)' % (label, limit))
-            children = value.values() if isinstance(value, dict) else value
-            stack.extend((child, depth + 1) for child in children if isinstance(child, (dict, list, tuple)))
+from vesper.core_text import MAX_RECORD_DEPTH, MAX_REVISION, _check_record_depth
 
 
 # One depth rule for frontmatter: the JSON decoder gives up (RecursionError) only far past
@@ -1133,8 +1119,6 @@ class SyncEngine:
         client = metadata.get('client')
         if client is not None and (not isinstance(client, str) or not RECEIPT_CLIENT_NAME.fullmatch(client)):
             raise ValueError('invalid receipt client')
-        if harness == 'manual' and client in RECEIPT_CLIENTS:
-            harness = client  # the backward-readable form _receipt_harness writes (#385)
         _check_stored_receipt_refs(refs)
         # The released reading, byte for byte: drop only the writer's final LF.
         # A CRLF checkout (core.autocrlf) keeps a trailing CR here, exactly as
@@ -1371,15 +1355,6 @@ class SyncEngine:
             except (ValueError, OSError) as exc:
                 layout_issue = {'source': '.vesper-daily-layout.json',
                                 'reason': 'invalid daily layout; receipt views left unchanged: ' + str(exc)}
-            if layout_issue is None:
-                # The same for the migration marker in the runtime state: only receipt views need it.
-                try:
-                    from vesper.projections import historical_receipts
-                    historical_receipts(self.state)
-                except ImportError:
-                    pass  # a mixed install reads it the old way, in the views
-                except ValueError as exc:
-                    layout_issue = {'source': 'v2-migration.json', 'reason': str(exc)}
             plan = getattr(projections, 'receipt_view_plan', _receipt_view_contents)
             if gate is None:  # A worker already has the switches for this drain.
                 from vesper.preferences import receipt_gate_enabled

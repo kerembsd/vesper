@@ -223,8 +223,8 @@ def record_error(state, exc):
     full disk) must not turn the fail-open handler itself into a traceback (#417)."""
     try:
         diagnostic = {"at": time.time(), "error": type(exc).__name__}
-        if isinstance(getattr(exc, "beyin_settings_file", None), str):
-            diagnostic["file"] = exc.beyin_settings_file
+        if isinstance(getattr(exc, "vesper_settings_file", None), str):
+            diagnostic["file"] = exc.vesper_settings_file
         code = getattr(exc, "errno", None) if isinstance(exc, OSError) else None
         if type(code) is int:
             diagnostic["errno"] = code
@@ -260,7 +260,7 @@ def record_timeout(state):
 
 def failure_notice(exc):
     """The fail-open notice names a damaged settings file or index instead of blaming sync."""
-    name = getattr(exc, "beyin_settings_file", None)
+    name = getattr(exc, "vesper_settings_file", None)
     if isinstance(name, str):
         return (f"Vesper settings file {name} in the vault is invalid, so automatic vault context is paused. "
                 "Fix the file, or replace it with `vesper.py preferences --profile normal` (the old copy is kept). "
@@ -280,7 +280,7 @@ _CLIENT_TAG = re.compile(r"<(?=/?(?:system-reminder|task-notification|agent-mess
 
 def output_context(harness, event, text):
     text = _CLIENT_TAG.sub("[", text)
-    # OpenCode's vault plugin parses the Claude/Codex shape, so one parser serves three clients.
+    # Parse the Claude/Codex hook payload shape.
     return {"injectSteps": [{"ephemeralMessage": text}]} if harness == "antigravity" else {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
@@ -340,7 +340,7 @@ def _retrieval_query(harness, payload):
 
 
 def goal_context(vault, state, harness, event, payload):
-    if (harness not in ('claude', 'codex', 'pi') or event not in ('SessionStart', 'UserPromptSubmit')
+    if (harness not in ('claude', 'codex') or event not in ('SessionStart', 'UserPromptSubmit')
             or not (state / 'session-goal.enabled').is_file() or is_synthetic_prompt(payload)):
         return ''
     raw = payload.get('session_id')
@@ -647,7 +647,7 @@ def receipt_reminder(payload, state, harness, event, vault=None, bridge_cli=None
     the external project, so vault-external edits open the window, and the Stop reasons name
     that command line and note-create instead of a relative `vesper.py`.
     """
-    if harness not in ("claude", "codex", "pi", "antigravity") or event not in ("UserPromptSubmit", "PostToolUse", "Stop"):
+    if harness not in ("claude", "codex", "antigravity") or event not in ("UserPromptSubmit", "PostToolUse", "Stop"):
         return None
     if os.environ.get("VESPER_NO_RECEIPT_REMINDER") == "1":
         return None
@@ -810,7 +810,7 @@ def enqueue_event(vault, state, payload, harness, observed=None, at=None, *, gra
         # No person typed this turn (#373): the event stays observable, but it opens no receipt checkpoint.
         metadata['synthetic'] = True
     elif isinstance(payload.get('prompt'), str) and payload['prompt'].strip():
-        # Hermes and OpenCode deliver the first user prompt as SessionStart; keep only the fact, never the text.
+        # Clients that deliver the first user prompt as SessionStart keep only the fact, never the text.
         metadata['prompted'] = True
     identity = str(payload.get("event_id") or uuid.uuid4().hex)
     key = hashlib.sha256(identity.encode()).hexdigest()
@@ -1753,11 +1753,6 @@ def main(*, grant_origin=None, gate=None):
             print("{}")
             return
         event = payload.get("hook_event_name", args.event)
-        if args.harness == "hermes":
-            # Hermes plugin hooks: pre_llm_call (first turn -> SessionStart, later ->
-            # UserPromptSubmit), on_session_finalize -> SessionEnd. The plugin sends
-            # the Claude-shaped payload, so only the session field needs mapping.
-            payload["session_id"] = payload.get("session_id") or payload.get("conversationId", "unknown")
         antigravity_compacted = False
         native_start = False
         if args.harness == "antigravity":
@@ -1848,7 +1843,7 @@ def main(*, grant_origin=None, gate=None):
             settings = read(vault)
         except (ValueError, OSError) as exc:
             # Still no vault context (the user's choices are unknown), but the notice names the file.
-            exc.beyin_settings_file = '.vesper-preferences.json'
+            exc.vesper_settings_file = '.vesper-preferences.json'
             raise
         if not args.metadata_only and event == 'PostToolUse':
             # Companion handoff limit at write time (#707): the same line SessionStart shows, so the
@@ -1891,7 +1886,7 @@ def main(*, grant_origin=None, gate=None):
                     if (state / 'session-markers').is_dir() or (vault / '.presence').is_dir():
                         from vesper.parallel import end
                         end(state, args.harness, payload.get('session_id'), vault=vault)
-                elif (event == 'UserPromptSubmit' or (event == 'SessionStart' and args.harness in ('hermes', 'opencode', 'antigravity'))) \
+                elif (event == 'UserPromptSubmit' or (event == 'SessionStart' and args.harness == 'antigravity')) \
                         and (state / 'parallel-sessions.json').is_file() and not is_synthetic_prompt(payload):
                     from vesper.parallel import enabled, touch
                     if enabled(state):
@@ -2439,21 +2434,7 @@ def run_installed():
     The session then gets the answer that changes nothing, not a traceback; hook-error.json records
     it, and the CLI and doctor name the recovery step. Without a pending journal nothing changes."""
     try:
-        # Only a configured Hermes reminder turn asks for the switch alongside its usual
-        # context. Keep the reminder outside the context budget, even for a quiet hook.
-        if sys.argv[-1:] == ['--hermes-receipt-gate'] and _option(sys.argv, '--harness') == 'hermes':
-            import contextlib
-            import io
-            from vesper.preferences import receipt_gate_enabled
-            sys.argv.pop()
-            gate = receipt_gate_enabled(_option(sys.argv, '--vault'))
-            with contextlib.redirect_stdout(io.StringIO()) as captured:
-                main(gate=gate)
-            output = json.loads(captured.getvalue() or '{}')
-            output['receipt_gate'] = gate
-            print(json.dumps(output))
-        else:
-            main()
+        main()
     except ImportError as exc:
         argv = sys.argv[1:]
         raw_state = _option(argv, "--state")

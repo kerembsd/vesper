@@ -115,7 +115,7 @@ def _receipt_opt_out(state, raw):
 def record_prompt(vault, state, harness, payload, opt_out_only=False):
     """Note one human prompt with a cue; an opt-out (`[kaydetme]` or `[nosave]`) keeps a marker that ends it for the session.
 
-    opt_out_only: a first prompt that a client sends with SessionStart (OpenCode, Hermes) can only opt out.
+    opt_out_only: a first prompt delivered with SessionStart can only opt out.
     """
     raw = payload.get('session_id')
     if not isinstance(raw, str) or raw in ('', 'unknown') or not re.fullmatch(r'[a-z]+', harness):

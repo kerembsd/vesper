@@ -8,11 +8,7 @@ import sys
 import tempfile
 import unicodedata
 
-try:
-    from vesper.preferences import read_settings_bytes
-except ImportError:  # a 3.25.1 beyin_v3_preferences.py beside this file (interrupted update, rollback)
-    def read_settings_bytes(path):
-        return Path(path).read_bytes()
+from vesper.preferences import read_settings_bytes
 
 PROJECT_SCOPES_FILE = ".vesper-projects.json"
 
@@ -192,10 +188,7 @@ def check_project_scopes(vault_root):
         return {"status": "error", "error": "project scopes must be a regular vault-local file",
                 "folders": {}, "shared_unscoped": False, "missing_folders": [],
                 "duplicate_folders": [], "invalid_entries": [], "warnings": ["symlink_not_allowed"]}
-    try:
-        from vesper.core_text import load_json
-    except ImportError:  # a 3.25.0 beyin_v3.py beside this file: the handler below takes any error
-        load_json = json.loads
+    from vesper.core_text import load_json
     try:
         data = load_json(read_settings_bytes(path).decode("utf-8-sig"))
     except Exception as exc:

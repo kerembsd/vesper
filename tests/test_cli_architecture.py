@@ -228,6 +228,27 @@ class CliArchitectureTest(unittest.TestCase):
                 offenders.append(f"{path.relative_to(REPO_ROOT)}: {matched}")
         self.assertEqual(offenders, [], f"legacy beyin tokens found: {offenders}")
 
+    def test_no_purged_legacy_loaders_or_unsupported_harnesses(self) -> None:
+        tokens = (
+            "beyin/import_guard.py",
+            "beyin_v3_launchers.py",
+            "BEYIN_JEV_DISABLE",
+            "PI_SESSION_ID",
+            "hermes_without_terminal",
+            "global_opencode_plugin_path",
+            "OPENCODE_PLUGIN",
+            "v2-migration.json",
+            "beyin_hint",
+            "beyin_settings_file",
+        )
+        offenders: list[str] = []
+        for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            matched = [tok for tok in tokens if tok in text]
+            if matched:
+                offenders.append(f"{path.relative_to(REPO_ROOT)}: {matched}")
+        self.assertEqual(offenders, [], f"purged legacy tokens found in vesper/: {offenders}")
+
     def test_en_cli_outputs_have_no_turkish_leaks(self) -> None:
         turkish_leaks = ("karakter", "Otomatik kontrol", "Bakmanız gereken", "Her şey yolunda")
         tmp = Path(tempfile.mkdtemp(prefix="vesper-test-en-cli-"))

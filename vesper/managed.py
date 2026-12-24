@@ -91,15 +91,7 @@ USER_REGION_FILES = ("AGENTS.md", "CLAUDE.md", ".claude/settings.local.json", ".
 # not excludable. agents_block and harnesses/antigravity edit shared files and are handled
 # where those files are planned.
 COMPONENT_PATHS = {
-    "skills": (".agents/skills/", ".claude/skills/", ".kiro/skills/"),
-    "launchers": ("Beyni Guncelle", "Beyni Güncelle"),
-    "adapters/hermes": (".claude/hermes-plugin/", ".claude/hermes-compat/",
-                       ".claude/scripts/beyin_v3_hermes_compat.py"),
-    "adapters/opencode": (".opencode/plugins/",),
-    "adapters/omp": (".omp/hooks/",),
-    "adapters/kiro": (".kiro/hooks/vesper.json",),
-    # Not an excludable name of its own (see beyin_v3_exclusions); reached only through "adapters".
-    "adapters/pi": (".pi/extensions/vesper.ts",),
+    "skills": (".agents/skills/", ".claude/skills/"),
 }
 
 
@@ -108,10 +100,6 @@ def is_component_excluded(target, excluded):
         if name.startswith("skills/"):
             skill = name.split("/", 1)[1]
             prefixes = tuple(f"{root}/skills/{skill}/" for root in SKILL_ROOTS)
-        elif name == "adapters":
-            prefixes = (COMPONENT_PATHS["adapters/hermes"] + COMPONENT_PATHS["adapters/opencode"] +
-                        COMPONENT_PATHS["adapters/omp"] + COMPONENT_PATHS["adapters/kiro"] +
-                        COMPONENT_PATHS["adapters/pi"])
         else:
             prefixes = COMPONENT_PATHS.get(name, ())
         if prefixes and target.startswith(prefixes):
@@ -242,7 +230,7 @@ def changed_files(vault, files, excluded):
             # Compare it with the canonical baseline; leave copies and retargeted
             # links on their own baseline and never follow an external target.
             parts = Path(name).parts
-            if (len(parts) == 4 and parts[0] in (".claude", ".kiro")
+            if (len(parts) == 4 and parts[0] == ".claude"
                     and parts[1] == "skills" and parts[3] == "SKILL.md"):
                 canonical = "/".join((".agents", *parts[1:]))
                 mirror = vault / name
@@ -271,13 +259,13 @@ def skill_additions(vault):
     return entries
 
 
-# Hook files whose handlers run beside Beyin's on the same events, with the client that reads them.
-# Claude Code merges the checked-in settings.json with settings.local.json, where Beyin writes.
+# Hook files whose handlers run beside Vesper's on the same events, with the client that reads them.
+# Claude Code merges the checked-in settings.json with settings.local.json, where Vesper writes.
 OTHER_HOOK_FILES = {".claude/settings.local.json": "claude", ".claude/settings.json": "claude",
                     ".codex/hooks.json": "codex", ".agents/hooks.json": "antigravity"}
-# Antigravity keys whose handlers are Beyin's: the current one and the one install retires.
-BEYIN_HOOK_KEYS = ("vesper", "avenox-beyin")
-_V3_RUNNERS = (".claude/scripts/vesper_hook.py", ".claude/scripts/beyin_v3_kiro.py")
+# Antigravity keys whose handlers are Vesper's.
+VESPER_HOOK_KEYS = ("vesper",)
+_V3_RUNNERS = (".claude/scripts/vesper_hook.py",)
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _SCRIPT = re.compile(r"\.(?:py|pyw|sh|bash|zsh|fish|js|mjs|cjs|ts|ps1|psm1|rb|pl|php|lua|cmd|bat)$", re.I)
 _NOT_PROGRAM = {"env", "exec", "command", "nohup", "nice", "time", "test", "&&", "||", ";", "|", "&"}
@@ -428,7 +416,7 @@ def _hook_entries(name, data):
                     continue
                 for handler in group["hooks"] if isinstance(group.get("hooks"), list) else [group]:
                     if isinstance(handler, dict):
-                        yield key in BEYIN_HOOK_KEYS, event, handler
+                        yield key in VESPER_HOOK_KEYS, event, handler
 
 
 def other_hooks(files, commands=(), kept=()):
@@ -471,10 +459,9 @@ def other_hooks_in(vault, record):
     return other_hooks(files, commands, kept)
 
 
-def beyin_registrations(files, commands=()):
-    """Beyin's own handlers still registered in parsed Claude Code and Codex hook files
-    ({name: data}): [{"file", "events"}]. A recorded command or the V3 runner wherever it lives
-    counts; a legacy runner the user kept is theirs. Used where Beyin leaves a hook file to the
+def vesper_registrations(files, commands=()):
+    """Vesper's own handlers still registered in parsed Claude Code and Codex hook files
+    ({name: data}): [{"file", "events"}]. Used where Vesper leaves a hook file to the
     user (`replaced`, held, or an `off` it could not verify): a registration there still runs."""
     commands = [command for command in commands if isinstance(command, str)]
     rows = []
@@ -490,8 +477,8 @@ def beyin_registrations(files, commands=()):
     return rows
 
 
-def beyin_registrations_in(vault, names, record):
-    """beyin_registrations for the named hook files of a vault, with this machine's record."""
+def vesper_registrations_in(vault, names, record):
+    """vesper_registrations for the named hook files of a vault, with this machine's record."""
     files = {}
     for name in names:
         path = Path(vault) / name
@@ -501,4 +488,4 @@ def beyin_registrations_in(vault, names, record):
         except (OSError, ValueError, UnicodeError):
             continue  # an unreadable hook file is hook_paths' finding
     commands = record.get("commands") if isinstance(record, dict) and isinstance(record.get("commands"), list) else []
-    return beyin_registrations(files, commands)
+    return vesper_registrations(files, commands)

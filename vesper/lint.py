@@ -26,7 +26,7 @@ from vesper.util import FENCE_PATTERN, BACKTICK_RUN_PATTERN, _inline_code_candid
 WIKILINK_PATTERN = re.compile(r"!?\[\[([^\[\]\r\n]{1,500})\]\]")
 
 EXCLUDED_DIR_NAMES = {
-    ".git", ".claude", ".agents", ".gemini", ".codex", ".kiro", ".omp", ".opencode",
+    ".git", ".claude", ".agents", ".gemini", ".codex",
     ".obsidian", ".trash", "node_modules", "__pycache__", "receipts",
 }
 

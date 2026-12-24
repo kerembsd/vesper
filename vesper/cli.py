@@ -6,18 +6,18 @@ import sys
 if __name__ == "__main__" and sys.path and not getattr(sys.flags, "safe_path", False):
     # Python put this script's folder first on sys.path. Installed, it sits in the vault, where a
     # stray json.py or msvcrt.py must not replace the standard library: the import guard makes the
-    # folder serve only Beyin's own modules. The guard is read from this folder by path, so a copy
+    # folder serve only Vesper's own modules. The guard is read from this folder by path, so a copy
     # elsewhere on sys.path cannot stand in for it. Guarded, the folder stays first and this
-    # vault's runtime wins over a Beyin copy on PYTHONPATH; without the guard (the source tree has
+    # vault's runtime wins over a Vesper copy on PYTHONPATH; without the guard (the source tree has
     # none beside this file) it goes last.
     def _guarded(folder):
-        guard = type(sys)("beyin.import_guard")
-        guard.__file__ = __import__("os").path.join(folder, "beyin", "import_guard.py")
+        guard = type(sys)("vesper.import_guard")
+        guard.__file__ = __import__("os").path.join(folder, "vesper", "import_guard.py")
         with open(guard.__file__, "rb") as source:  # no bytecode cache in the vault
             exec(compile(source.read(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
         if guard.protect(folder) is not True:
             return False
-        sys.modules["beyin.import_guard"] = guard
+        sys.modules["vesper.import_guard"] = guard
         return True
     _folder = sys.path.pop(0)
     try:
@@ -129,16 +129,16 @@ class NoteUsageError(ValueError):
 
 
 def mark_session_edit(state: Path, vault: Path | None = None, source: str | None = None) -> None:
-    """Open the Stop edit window for a CLI write from Claude, Antigravity, or Pi's shell tool (#212).
+    """Open the Stop edit window for a CLI write from Claude or Antigravity (#212).
 
     Shell writes have no editor PostToolUse event. These clients expose the real session ID to
-    shell subprocesses (CLAUDE_CODE_SESSION_ID, ANTIGRAVITY_CONVERSATION_ID, PI_SESSION_ID), as
-    their hooks receive it; never guess an ID in a plain shell. When multiple client IDs are
-    present (one client started inside another's shell, in either direction), mark every present
-    session so neither client drops its Stop reminder or Claude/Antigravity `.cli` flag. External
-    project writes use the same project/session namespace as the global bridge; successful
-    distilled-note writes retain knowledge evidence even though the note mtime precedes this
-    marker. Bookkeeping cannot cost the write itself.
+    shell subprocesses (CLAUDE_CODE_SESSION_ID, ANTIGRAVITY_CONVERSATION_ID), as their hooks
+    receive it; never guess an ID in a plain shell. When multiple client IDs are present (one
+    client started inside another's shell, in either direction), mark every present session so
+    neither client drops its Stop reminder or `.cli` flag. External project writes use the same
+    project/session namespace as the global bridge; successful distilled-note writes retain
+    knowledge evidence even though the note mtime precedes this marker. Bookkeeping cannot cost
+    the write itself.
     A Claude or Antigravity write also leaves its time in a `.cli` flag: no PostToolUse event
     exists for it, so the next Stop of that session queues it for receipt coverage as an observed edit.
     """
@@ -147,7 +147,6 @@ def mark_session_edit(state: Path, vault: Path | None = None, source: str | None
         for harness, env_var in (
             ("claude", "CLAUDE_CODE_SESSION_ID"),
             ("antigravity", "ANTIGRAVITY_CONVERSATION_ID"),
-            ("pi", "PI_SESSION_ID"),
         )
         if (raw := os.environ.get(env_var))
     ]
@@ -204,15 +203,14 @@ def mark_session_edit(state: Path, vault: Path | None = None, source: str | None
 def raw_env_session(harness=None):
     """Session ID of the agent whose shell runs this command, as its hooks key it (#212).
 
-    Claude Code, Antigravity, Pi and Codex can export a session ID to shell subprocesses. A receipt
-    names its client, so `--harness pi` or `--harness antigravity` reads that client's ID even when
-    it runs inside a Claude Code shell and inherits the outer CLAUDE_CODE_SESSION_ID. Nothing is
-    guessed in a plain shell.
+    Claude Code, Antigravity, and Codex can export a session ID to shell subprocesses. A receipt
+    names its client, so `--harness antigravity` reads that client's ID even when it runs inside
+    a Claude Code shell and inherits the outer CLAUDE_CODE_SESSION_ID. Nothing is guessed in a
+    plain shell.
     """
     names = (("CODEX_THREAD_ID", "VESPER_SESSION_ID") if harness == "codex"
-             else ("PI_SESSION_ID", "VESPER_SESSION_ID") if harness == "pi"
              else ("ANTIGRAVITY_CONVERSATION_ID", "VESPER_SESSION_ID") if harness == "antigravity"
-             else ("CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "VESPER_SESSION_ID", "PI_SESSION_ID") if harness is None
+             else ("CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "VESPER_SESSION_ID") if harness is None
              else ("CLAUDE_CODE_SESSION_ID", "VESPER_SESSION_ID"))
     return next((os.environ[name] for name in names if os.environ.get(name)), None)
 
@@ -598,21 +596,21 @@ def load_engine():
 
 
 def _guard_scripts_folder(directory):
-    """Put the vault's scripts folder first on sys.path, serving only Beyin's own modules."""
+    """Put the vault's scripts folder first on sys.path, serving only Vesper's own modules."""
     folder = str(directory)
-    path = Path(directory) / "beyin" / "import_guard.py"
+    path = Path(directory) / "vesper" / "import_guard.py"
     try:
-        guard = sys.modules.get("beyin.import_guard")
+        guard = sys.modules.get("vesper.import_guard")
         known = getattr(guard, "__file__", None)
         if not known or Path(known).resolve() != path.resolve():
-            guard = type(sys)("beyin.import_guard")
+            guard = type(sys)("vesper.import_guard")
             guard.__file__ = str(path)
             exec(compile(path.read_bytes(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
         protected = guard.protect(folder) is True
     except Exception:
         protected = False
     if protected:
-        sys.modules["beyin.import_guard"] = guard
+        sys.modules["vesper.import_guard"] = guard
         if sys.path[:1] != [folder]:
             sys.path.insert(0, folder)
     elif folder not in sys.path:
@@ -620,9 +618,9 @@ def _guard_scripts_folder(directory):
 
 
 def _ensure_scripts_path():
-    """Ensure the parent folder containing the `beyin` package is on sys.path."""
+    """Ensure the parent folder containing the `vesper` package is on sys.path."""
     pkg_parent = Path(__file__).resolve().parents[1]
-    if (pkg_parent / "beyin" / "sync.py").exists():
+    if (pkg_parent / "vesper" / "sync.py").exists():
         _guard_scripts_folder(pkg_parent)
         return
     directory = str(pkg_parent)
@@ -727,33 +725,33 @@ VERCEL_SAVED_NOTICE = ("provider vercel was saved by 3.29.0 or an older version 
                        "is set. Choosing it again with --provider vercel needs VERCEL_API_KEY and VERCEL_BASE_URL.")
 LAYA_NOTICE = ("provider laya: calls go only to the local laya-serve at {base_url}; start it with LAYA_HOST=127.0.0.1. "
                "Laya is shadow-only: scores are logged for measurement and never change results.")
-# Coded refusals that deserve a next step. ASCII Turkish, like the other human lines.
+# Coded refusals that deserve a next step.
 ERROR_HINTS = {
-    "laya_shadow_only": ("Laya yalniz golge modda calisir: puanlari olcum icin kaydedilir, gordugun sonucu degistirmez. "
-                         "Laya icin: jev shadow --provider laya. Acik mod icin: jev on --provider typesafe."),
-    "provider_not_chosen": ("jev.json icindeki saglayici adi eski surumde yalniz bir etiketti, bu servise veri gonderme secimi "
-                            "degildi; Jev secim yapilana kadar kapali. Bu servis icin: jev shadow --provider <ad>. "
-                            "TypeSafe icin: jev shadow --provider typesafe."),
-    "credential_in_setting": ("Adreste ya da model adinda bir anahtar gorunuyor; bu degerler jev.json'a yazilir ve durum "
-                              "ciktisinda gorunur. Anahtari saglayicinin ortam degiskenine koyun, adresi anahtarsiz verin."),
-    "google_model_invalid": ("Google modeli bir Gemini Decisions modeli olmali: gemini-decision-2 (varsayilan, olculen), "
-                             "gemini-decision-1 (olculen) ya da gemini-decision-N[-surum]."),
-    "openai_model_invalid": ("OpenAI modeli bir Decisions modeli olmali: gpt-6-luna (varsayilan, olculmedi) "
-                             "ya da gpt-N-luna[-YYYY-AA-GG]."),
-    "openrouter_model_invalid": ("OpenRouter modeli bir Jev modeli olmali: typesafe/jev-1.14-20261014 (varsayilan, olculen), "
-                                 "~typesafe/jev-latest ya da typesafe/jev-X.Y[-YYYYMMDD]."),
+    "laya_shadow_only": ("Laya runs in shadow mode only: scores are logged for measurement and do not change results. "
+                         "For Laya: jev shadow --provider laya. For on mode: jev on --provider typesafe."),
+    "provider_not_chosen": ("The provider name in jev.json was only a label from an older version, not an explicit opt-in "
+                            "to send data; Jev stays off until selected. For this service: jev shadow --provider <name>. "
+                            "For TypeSafe: jev shadow --provider typesafe."),
+    "credential_in_setting": ("An API key appears in the URL or model name; these values are saved in jev.json and shown "
+                              "in status output. Put the key in the provider's environment variable and pass the URL without credentials."),
+    "google_model_invalid": ("Google model must be a Gemini Decisions model: gemini-decision-2 (default, measured), "
+                             "gemini-decision-1 (measured), or gemini-decision-N[-version]."),
+    "openai_model_invalid": ("OpenAI model must be a Decisions model: gpt-6-luna (default, unmeasured) "
+                             "or gpt-N-luna[-YYYY-MM-DD]."),
+    "openrouter_model_invalid": ("OpenRouter model must be a Jev model: typesafe/jev-1.14-20261014 (default, measured), "
+                                 "~typesafe/jev-latest, or typesafe/jev-X.Y[-YYYYMMDD]."),
     # #593: the index names the folder it was built for. A moved vault reaches it through the pin.
     "runtime belongs to another vault": (
-        "Bu state baska bir vault yoluna bagli. Vault tasindiysa ya da adi degistiyse kurucuyu "
-        "yeni vault yolu, ayni --state ve --rebind-state ile calistir; eski yol hala duruyorsa kurucu reddeder."),
+        "This state belongs to another vault path. If the vault was moved or renamed, rerun the installer "
+        "with the new vault path, the same --state, and --rebind-state; it refuses if the old path still exists."),
 }
 # A sandboxed client (a workspace-write profile, a restricted Windows token) can run the CLI in the
 # vault but not write the runtime state outside it. The hook already answers that case from the
 # previous index (2614eab); the CLI names the refusal instead of leaving a bare PermissionError.
 STATE_WRITE_REFUSED_HINT = (
-    "State klasoru bu istemcide yazilamiyor (sandbox ya da izin); komutun state'e yazan adimi burada "
-    "tamamlanamadi. Komutu state klasorune yazabilen bir istemciden ya da normal bir terminalden yeniden "
-    "calistir. State konumu: vesper.py doctor -> state_location.")
+    "The state folder is not writable in this client (sandbox or permissions); the state-writing step "
+    "could not complete here. Rerun the command from a client that can write to state or a regular terminal. "
+    "State location: vesper.py doctor -> state_location.")
 # Without the folder's contents every check reads "missing" or "damaged" (or raises, before Python 3.14),
 # and following that advice would reinstall or delete a healthy state (#1680).
 STATE_LISTING_REFUSED_HINT = (
@@ -761,13 +759,6 @@ STATE_LISTING_REFUSED_HINT = (
     "Do not reinstall, delete files, or widen permissions; run the command outside the sandbox or in a regular terminal.")
 # The hook's permission_refused: "this client may not write here", not a full disk or an I/O error.
 STATE_PERMISSION_REFUSALS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
-# An update or rollback replaces the runtime one file at a time. Until recover finishes an interrupted
-# one, a module of one release can import a name the other release's module lacks; the ImportError
-# then names the recovery step, in the shape doctor's update check reports it (recovery_status).
-RECOVERY_REQUIRED = {"status": "recovery_required", "command": "vesper.py recover"}
-RECOVERY_REQUIRED_HINT = (
-    "Incomplete update or rollback detected; Vesper files may be between versions. "
-    "Run: vesper.py recover")
 # The way out for each settings or state file doctor can find damaged. Never a key of the file itself.
 DAMAGED_REPAIRS = {
     '.vesper-preferences.json': ('Fix the file or replace it with a profile: vesper.py preferences --profile normal '
@@ -783,8 +774,6 @@ DAMAGED_REPAIRS = {
     'receipt-gaps.json': 'The next vesper.py sync rewrites this file; you may delete it from the state folder.',
     'v3-install.json': ('Install record is unreadable; restore it from a state backup or rerun install.py '
                         'with the same vault and state.'),
-    'v2-migration.json': ('Restore the file from a state backup; until fixed, daily receipt views stay as-is '
-                          'while recording and search continue working.'),
     'memory.sqlite3': ('Local index is damaged and can be rebuilt from Markdown: move memory.sqlite3 in the state '
                        'folder aside as a backup, then run vesper.py sync and vesper.py sync --recover-views.'),
 }
@@ -893,7 +882,7 @@ def jev_client():
 def jev_status(state: Path):
     """Doctor path: with no config and no kill switch the optional client is not imported."""
     if (not (state / "jev.json").exists() and not (state / "jev.disabled").exists()
-            and os.environ.get("BEYIN_JEV_DISABLE") is None):
+            and os.environ.get("VESPER_JEV_DISABLE") is None):
         return {"mode": "off", "configured": False}
     return jev_client().status(state)
 
@@ -988,19 +977,13 @@ def jev_audit_config(state: Path, mode: str, include_scores: bool, no_include_sc
 
 
 HOOK_FILES = (".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json")
-ADAPTER_FILES = ()
 
 
 # Fixed machine-local installation paths only, not all managed files/user scripts.
 MACHINE_LOCAL_FILES = tuple(sorted(set(HOOK_FILES + (
-    '.vesper-runtime.json', 'Beyni Guncelle.cmd', 'Beyni Güncelle.command',
-    'Beyni Güncelle.sh', 'Beyni Güncelle.desktop',
-    '.codex/config.toml', '.claude/hermes-plugin/__init__.py',
-    '.opencode/plugins/vesper.js', '.omp/hooks/pre/vesper.ts', '.pi/extensions/vesper.ts',
-    '.claude/scripts/compile.py', '.claude/scripts/flush.py',
-) + tuple('.claude/hooks/' + name + suffix
-          for name in ('session-start', 'session-end', 'pre-compact', 'prompt-counter')
-          for suffix in ('.sh', '.ps1')))))
+    '.vesper-runtime.json',
+    '.codex/config.toml',
+))))
 
 
 def tracked_machine_files(vault: Path) -> dict:
@@ -1056,53 +1039,6 @@ def _hook_arguments(command: str) -> list:
     return hook_arguments(command)
 
 
-def _adapter_embedded_paths(name: str, text: str) -> list:
-    """Extract installer-pinned VAULT and PYTHON string literals from managed adapter files."""
-    import ast
-    found = []
-    if name == ".claude/hermes-plugin/__init__.py":
-        match = re.search(
-            r"VAULT\s*=\s*Path\(os\.environ\.get\('BEYIN_VAULT'\)\s+or\s+((?:'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"))\)",
-            text,
-        )
-        if match:
-            try:
-                value = ast.literal_eval(match.group(1))
-                if isinstance(value, str):
-                    found.append(("adapter_vault", "vault", value))
-            except (SyntaxError, ValueError):
-                pass
-        return found
-    for event, kind, pattern in (
-        ("adapter_python", "python", r'const\s+PYTHON\s*=\s*process\.env\.BEYIN_PYTHON\s*\|\|\s*("(?:\\.|[^"\\])*")'),
-        ("adapter_vault", "vault", r'const\s+VAULT\s*=\s*(?:process\.env\.BEYIN_VAULT\s*\|\|\s*)?("(?:\\.|[^"\\])*")'),
-    ):
-        match = re.search(pattern, text)
-        if match:
-            try:
-                value = json.loads(match.group(1))
-                if isinstance(value, str):
-                    found.append((event, kind, value))
-            except ValueError:
-                pass
-    return found
-
-
-def _load_script_module(filename: str, module_name: str):
-    # Use the planner shipped alongside this CLI or installer, including when reconciling a moved vault.
-    candidate = Path(__file__).resolve().parent / filename
-    if not candidate.is_file():
-        candidate = Path(__file__).resolve().parents[1] / "template/.claude/scripts" / filename
-    if not candidate.is_file():
-        return None
-    spec = importlib.util.spec_from_file_location(module_name, candidate)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def hook_paths(vault: Path, state: Path | None = None, *, limit: int | None = 20) -> dict:
     """Read-only (#204): hook commands that still name another install location.
 
@@ -1131,26 +1067,18 @@ def hook_paths(vault: Path, state: Path | None = None, *, limit: int | None = 20
             stale.append({"file": name, "reason": "unreadable"})
             continue
         handlers = []
-        if name == ".kiro/hooks/vesper.json":
-            kiro_script = vault / ".claude/scripts/beyin_v3_kiro.py"
-            for item in data.get("hooks", []) if isinstance(data.get("hooks"), list) else ():
-                if isinstance(item, dict) and isinstance(item.get("action"), dict):
-                    command = item["action"].get("command")
-                    if isinstance(command, str):
-                        handlers.append((item.get("trigger", ""), command))
-        else:
-            events = data.get("vesper", {}) if name == ".agents/hooks.json" else data.get("hooks", {})
-            for event, groups in (events.items() if isinstance(events, dict) else ()):
-                for group in groups if isinstance(groups, list) else ():
-                    if not isinstance(group, dict):
-                        continue
-                    for handler in group.get("hooks", [group]) if "hooks" in group else [group]:
-                        for field in ("command", "commandWindows"):  # Codex runs commandWindows on Windows
-                            if isinstance(handler, dict) and isinstance(handler.get(field), str):
-                                handlers.append((event, handler[field]))
+        events = data.get("vesper", {}) if name == ".agents/hooks.json" else data.get("hooks", {})
+        for event, groups in (events.items() if isinstance(events, dict) else ()):
+            for group in groups if isinstance(groups, list) else ():
+                if not isinstance(group, dict):
+                    continue
+                for handler in group.get("hooks", [group]) if "hooks" in group else [group]:
+                    for field in ("command", "commandWindows"):  # Codex runs commandWindows on Windows
+                        if isinstance(handler, dict) and isinstance(handler.get(field), str):
+                            handlers.append((event, handler[field]))
         for event, command in handlers:
             arguments = _hook_arguments(command)
-            expected = "/beyin_v3_kiro.py" if name == ".kiro/hooks/vesper.json" else "/vesper_hook.py"
+            expected = "/vesper_hook.py"
             script = next((a for a in arguments if a.replace("\\", "/").endswith(expected)), None)
             if script is None:
                 continue
@@ -1185,45 +1113,14 @@ def hook_paths(vault: Path, state: Path | None = None, *, limit: int | None = 20
                 entry = {"file": name, "event": event, "reason": reason, "path": value}
                 if entry not in stale:
                     stale.append(entry)
-    adapters_checked = 0
-    for name, _ in ADAPTER_FILES:
-        path = vault / name
-        if not path.is_file() or path.is_symlink():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeError):
-            stale.append({"file": name, "reason": "unreadable"})
-            continue
-        embedded = _adapter_embedded_paths(name, text)
-        if not embedded:
-            continue
-        adapters_checked += 1
-        for event, kind, value in embedded:
-            if kind == "vault":
-                try:
-                    same = Path(value).resolve() == here
-                except OSError:
-                    same = False
-                if not same:
-                    entry = {"file": name, "event": event, "reason": "other_vault", "path": value}
-                    if entry not in stale:
-                        stale.append(entry)
-            elif kind == "python":
-                if Path(value).is_absolute() and not Path(value).exists():
-                    entry = {"file": name, "event": event, "reason": "python_missing", "path": value}
-                    if entry not in stale:
-                        stale.append(entry)
-    if not checked and not adapters_checked and not stale:
+    if not checked and not stale:
         return {"status": "not_installed", "checked": 0}
     result = {"status": "stale" if stale else "ok", "checked": checked}
-    if adapters_checked:
-        result["adapters_checked"] = adapters_checked
     if stale:
         all_stale_files = sorted({item["file"] for item in stale})
         if limit is not None and len(stale) > limit:
             # Keep at least one entry per affected file within the bounded preview so later
-            # hook files (.agents, .kiro) and adapters are never hidden behind earlier ones.
+            # hook files (.agents) are never hidden behind earlier ones.
             selected, seen_files = [], set()
             for item in stale:
                 if item["file"] not in seen_files:
@@ -1372,62 +1269,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
         except (OSError, ValueError):
             pass
 
-    launchers_stale = False
-    planned_launchers = {}
-    launcher_baselines = {}
-    try:
-        manifest = json.loads((state / "v3-install.json").read_text(encoding="utf-8-sig"))
-        launcher_baselines = {name: base64.b64decode(info.get("installed_content") or "")
-                              for name, info in manifest.get("files", {}).items() if isinstance(info, dict)}
-    except (OSError, ValueError):
-        pass
-    launcher_script = vault / ".claude/scripts/beyin_v3_launchers.py"
-    if not launcher_script.is_file():
-        launcher_script = Path(__file__).resolve().parent / "beyin_v3_launchers.py"
-        if not launcher_script.is_file():
-            launcher_script = Path(__file__).resolve().parents[1] / "template/.claude/scripts/beyin_v3_launchers.py"
-    if launcher_script.is_file():
-        try:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("beyin_reconcile_launchers", launcher_script)
-            lmod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(lmod)
-            planned_launchers = lmod.plan_launchers(vault, state)
-            for lname, lbytes in planned_launchers.items():
-                lpath = vault / lname
-                if lpath.is_file():
-                    _local_hook_file(vault, lpath)
-                    original = lpath.read_bytes()
-                    baseline = launcher_baselines.get(lname)
-                    if baseline is not None and original.replace(b"\r\n", b"\n") == baseline.replace(b"\r\n", b"\n") and original != lbytes:
-                        launchers_stale = True
-        except Exception:
-            pass
-
-    adapters_stale = False
-    planned_adapters = {}
-    for idx, (aname, script_name) in enumerate(ADAPTER_FILES):
-        apath = vault / aname
-        if not apath.is_file():
-            continue
-        _local_hook_file(vault, apath)
-        try:
-            amod = _load_script_module(script_name, f"beyin_reconcile_adapter_{idx}")
-            if amod is None:
-                continue
-            planned_map = amod.plan_plugin(vault, state)
-            if aname not in planned_map:
-                continue
-            expected_bytes = planned_map[aname]
-            planned_adapters[aname] = expected_bytes
-            original = apath.read_bytes()
-            baseline = launcher_baselines.get(aname)
-            if baseline is not None and original.replace(b"\r\n", b"\n") == baseline.replace(b"\r\n", b"\n") and original != expected_bytes:
-                adapters_stale = True
-        except Exception:
-            pass
-
-    if paths_report.get("status") != "stale" and not force and not runtime_stale and not launchers_stale and not adapters_stale:
+    if paths_report.get("status") != "stale" and not force and not runtime_stale:
         return {
             "status": "ok",
             "checked": paths_report.get("checked", 0),
@@ -1448,30 +1290,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
         file_reconciled = 0
         changes = []
 
-        if name == ".kiro/hooks/vesper.json":
-            kiro_script = vault / ".claude/scripts/beyin_v3_kiro.py"
-            for item in data.get("hooks", []) if isinstance(data.get("hooks"), list) else ():
-                if not isinstance(item, dict) or not isinstance(item.get("action"), dict):
-                    continue
-                event = item.get("trigger")
-                old_cmd = item["action"].get("command")
-                if event not in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop") or not isinstance(old_cmd, str):
-                    continue
-                args = _hook_arguments(old_cmd)
-                if not any(a.replace("\\", "/").endswith("/beyin_v3_kiro.py") for a in args):
-                    continue
-                posix, windows = _hook_commands([sys.executable, kiro_script, "--vault", vault, "--state", state,
-                                                  "--event", event])
-                all_new_commands.extend([posix, windows])
-                target_cmd = windows if os.name == "nt" else posix
-                if old_cmd != target_cmd or force:
-                    changes.append({"event": event, "old_command": old_cmd, "new_command": target_cmd,
-                                    "old_summary": " ".join(args[:2]),
-                                    "new_summary": f"{sys.executable} {kiro_script}"})
-                    item["action"]["command"] = target_cmd
-                    item["timeout"] = 25 if os.name == "nt" else 10
-                    file_reconciled += 1
-        elif name == ".agents/hooks.json":
+        if name == ".agents/hooks.json":
             managed = data.get("vesper")
             if isinstance(managed, dict):
                 for event in ("SessionStart", "PreInvocation", "PostToolUse", "Stop"):
@@ -1616,74 +1435,6 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
                 })
                 total_reconciled += 1
         except (OSError, ValueError, UnicodeError):
-            pass
-
-    for lname, expected_bytes in planned_launchers.items():
-        lpath = vault / lname
-        if not lpath.is_file():
-            continue
-        try:
-            original_bytes = lpath.read_bytes()
-            baseline = launcher_baselines.get(lname)
-            if baseline is None or original_bytes.replace(b"\r\n", b"\n") != baseline.replace(b"\r\n", b"\n"):
-                continue  # A user-edited launcher remains user-owned, including with --force.
-            if original_bytes != expected_bytes or force:
-                if lpath.read_bytes() != original_bytes:
-                    raise RuntimeError("Launcher changed during reconciliation; preserved")
-                backup_path = _backup_hook_file(lpath, original_bytes)
-                _local_hook_file(vault, lpath)
-                if lpath.read_bytes() != original_bytes:
-                    raise RuntimeError("Launcher changed after backup; preserved")
-                lpath.write_bytes(expected_bytes)
-                reconciled_originals[lname] = original_bytes
-                reconciled_files.append({
-                    "file": lname,
-                    "backup": str(backup_path.relative_to(vault).as_posix()),
-                    "reconciled": 1,
-                    "changes": [{
-                        "event": "launcher",
-                        "old_command": "",
-                        "new_command": "",
-                        "old_summary": lname,
-                        "new_summary": lname,
-                    }],
-                })
-                total_reconciled += 1
-        except OSError:
-            pass
-
-    for aname, expected_bytes in planned_adapters.items():
-        apath = vault / aname
-        if not apath.is_file():
-            continue
-        try:
-            original_bytes = apath.read_bytes()
-            baseline = launcher_baselines.get(aname)
-            if baseline is None or original_bytes.replace(b"\r\n", b"\n") != baseline.replace(b"\r\n", b"\n"):
-                continue  # A user-edited adapter remains user-owned, including with --force.
-            if original_bytes != expected_bytes or force:
-                if apath.read_bytes() != original_bytes:
-                    raise RuntimeError("Adapter changed during reconciliation; preserved")
-                backup_path = _backup_hook_file(apath, original_bytes)
-                _local_hook_file(vault, apath)
-                if apath.read_bytes() != original_bytes:
-                    raise RuntimeError("Adapter changed after backup; preserved")
-                apath.write_bytes(expected_bytes)
-                reconciled_originals[aname] = original_bytes
-                reconciled_files.append({
-                    "file": aname,
-                    "backup": str(backup_path.relative_to(vault).as_posix()),
-                    "reconciled": 1,
-                    "changes": [{
-                        "event": "adapter",
-                        "old_command": "",
-                        "new_command": "",
-                        "old_summary": aname,
-                        "new_summary": aname,
-                    }],
-                })
-                total_reconciled += 1
-        except OSError:
             pass
 
     manifest_path = state / "v3-install.json"
@@ -2514,7 +2265,7 @@ def main(argv=None, return_result=False, outside_check=True):
         if read_only_doctor:
             refusal = _listing_refusal(state)
             if refusal is not None:
-                refusal.beyin_hint = STATE_LISTING_REFUSED_HINT
+                refusal.vesper_hint = STATE_LISTING_REFUSED_HINT
                 raise refusal
         read_only_review = args.command == "learn" and args.review
         dry_checkpoint = args.command == "checkpoint" and args.dry_run
@@ -2631,7 +2382,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 try:
                     return read(vault)
                 except (ValueError, OSError, RecursionError) as exc:
-                    settings_notices.append(name + ' gecersiz, bu ayar okunamadi; dosyayi duzeltin ya da silin: ' +
+                    settings_notices.append(name + ' is invalid and could not be read; fix or delete the file: ' +
                                             (type(exc).__name__ + ': ' + str(exc))[:240])
                     return None
 
@@ -2723,13 +2474,13 @@ def main(argv=None, return_result=False, outside_check=True):
                 current_excluded = set(exclusions.read_exclusions(vault))
                 current_excluded.update(exclude_args)
                 current_excluded.difference_update(include_args)
-                exclusion_notice = 'Haric tutma tercihleri kaydedildi; bir sonraki kurulum ya da guncellemede uygulanir.'
+                exclusion_notice = 'Exclusion preferences saved; they take effect on the next install.'
             else:
                 # A hand-edited typo must not block unrelated preference changes.
                 try:
                     result_excluded = exclusions.read_exclusions(vault)
                 except (ValueError, OSError) as exc:
-                    result_excluded, exclusion_notice = [], 'Haric tutma dosyasi gecersiz: ' + str(exc)
+                    result_excluded, exclusion_notice = [], 'Exclusions file is invalid: ' + str(exc)
             set_aside = settings = None
             try:
                 if args.profile and hasattr(preferences, 'replace_invalid'):
@@ -2744,7 +2495,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 try:  # a refused value from this command needs no hint; a damaged file gets the way out
                     preferences.read(vault)
                 except (ValueError, OSError):
-                    exc.beyin_hint = DAMAGED_REPAIRS['.vesper-preferences.json']
+                    exc.vesper_hint = DAMAGED_REPAIRS['.vesper-preferences.json']
                 raise
             if args.exclude_component or args.include_component:  # saved only after every value above is valid
                 result_excluded = exclusions.save_exclusions(vault, current_excluded)
@@ -2829,7 +2580,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['index_exclusions'] = {key: value for key, value in index_report.items()
                                               if key not in ('pruned', 'pruned_dirs')}
             if index_changes:
-                result['index_exclusions_notice'] = 'Klasor haric tutma listesi kaydedildi; bir sonraki sync ile uygulanir.'
+                result['index_exclusions_notice'] = 'Folder exclusion list saved; applies on the next sync.'
                 result['status'] = 'saved'
             elif index_report is not None and 'error' in index_report:
                 root_error, error = index_report.get('root_error'), index_report['error']
@@ -2838,8 +2589,8 @@ def main(argv=None, return_result=False, outside_check=True):
                             if error == f'{index_settings.ROOT_CONFIG_NAME}: {root_error}'
                             else f'{index_settings.CONFIG_NAME} / {index_settings.ROOT_CONFIG_NAME}')
                 result['index_exclusions_notice'] = (
-                    bad_file + ' gecersiz; listede okunabilen adlar ve son taramanin '
-                    'disarida tuttugu klasorler indeks disinda kalmaya devam ediyor.')
+                    bad_file + ' is invalid; readable names and folders excluded by the last scan '
+                    'remain excluded from the index.')
             # Machine-local (#170): an older release would reject a new .vesper-preferences.json key.
             import vesper.parallel as parallel
             if args.parallel_sessions is not None:
@@ -2848,7 +2599,7 @@ def main(argv=None, return_result=False, outside_check=True):
             parallel_on, parallel_valid = parallel.read_settings(state)
             result['parallel_sessions'] = 'on' if parallel_on else 'off'
             if not parallel_valid:
-                result['parallel_sessions_notice'] = 'parallel-sessions.json gecersiz; paralel oturum bildirimi kapali sayiliyor.'
+                result['parallel_sessions_notice'] = 'parallel-sessions.json is invalid; parallel session notices are treated as off.'
             from vesper.checkpoint import goal_setting
             result['session_goal'] = 'on' if goal_setting(state, args.session_goal) else 'off'
             if args.session_goal is not None:
@@ -3029,9 +2780,6 @@ def main(argv=None, return_result=False, outside_check=True):
             except Exception as exc:  # a location report must never hide the rest of doctor
                 result['state_location'] = {'status': 'unavailable', 'error': type(exc).__name__, 'warnings': []}
             manifest_data = doctor_state_json(state / 'v3-install.json', damaged) or {}
-            # Only its one optional list is read on every sync; a damaged marker leaves receipt views as they are.
-            doctor_state_json(state / 'v2-migration.json', damaged)
-            result['kept_legacy_runners'] = manifest_data.get('kept_legacy', [])
             result['excluded_components'] = manifest_data.get('excluded_components', [])
             load_sync()
             import vesper.exclusions as exclusions
@@ -3045,18 +2793,18 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['pending_exclusions'] = sorted(set(configured_excluded) ^ set(result['excluded_components']))
                 result['exclusions_pending'] = True
             import vesper.managed as managed
-            result['katman'] = {'degisen_yonetilen': managed.changed_files(
+            result['managed'] = {'changed_files': managed.changed_files(
                 vault, manifest_data.get('files', {}), configured_excluded),
-                'skill_ekleri': managed.skill_additions(vault),
-                # Information only, never part of the status: other tools' handlers on Beyin's events.
-                'diger_hooklar': managed.other_hooks_in(vault, manifest_data)}
-            if result['katman']['diger_hooklar']:
-                result['katman']['diger_hooklar_notu'] = managed.OTHER_HOOKS_NOTE
+                'skill_additions': managed.skill_additions(vault),
+                # Information only, never part of the status: other tools' handlers on Vesper's events.
+                'other_hooks': managed.other_hooks_in(vault, manifest_data)}
+            if result['managed']['other_hooks']:
+                result['managed']['other_hooks_note'] = managed.OTHER_HOOKS_NOTE
             if result.get('hook_ownership'):
-                # Information only: a client the vault keeps for itself whose file still starts Beyin.
+                # Information only: a client the vault keeps for itself whose file still starts Vesper.
                 import vesper.parts as parts_module
                 left = [dict(row, part=part) for part in result['hook_ownership']
-                        for row in managed.beyin_registrations_in(vault, parts_module.HOOK_PARTS[part], manifest_data)]
+                        for row in managed.vesper_registrations_in(vault, parts_module.HOOK_PARTS[part], manifest_data)]
                 if left:
                     result['hook_registrations_left'] = left
             import vesper.preferences as preferences
@@ -3102,7 +2850,6 @@ def main(argv=None, return_result=False, outside_check=True):
                 if prefs['context_mode'] == 'off':
                     result['setup_summary']['warnings'].append(
                         'Automatic context injection is off.')
-            result['updates'] = {'status': 'disabled', 'mode': 'standalone'}
             from vesper.secrets import health as secret_filter_health
             result['secret_filter'] = secret_filter_health(state)
             result['secrets_redacted'] = result['secret_filter']['total']
@@ -3176,11 +2923,10 @@ def main(argv=None, return_result=False, outside_check=True):
             result['potential_missing_receipts'] = gaps_info.get('potential_missing_receipts') if gaps_info is not None else None
             result['receipt_coverage'] = None
             if gate and store is not None:
-                from vesper.projections import hermes_without_terminal, receipt_coverage
+                from vesper.projections import receipt_coverage
                 try:
                     with store._connect() as db:
                         coverage = receipt_coverage(db, now=time.time(), read_only=True) if gaps_info is not None else {}
-                        coverage['hermes_without_terminal'] = hermes_without_terminal(db)
                     result['receipt_coverage'] = coverage
                 except sqlite3.DatabaseError as exc:
                     # Damage the first index read did not reach: named once, the rest runs without it.
@@ -3396,7 +3142,7 @@ def main(argv=None, return_result=False, outside_check=True):
             except Exception as exc:
                 result['note_usage'] = {'status': 'unavailable', 'error': type(exc).__name__}
             result['status'] = ('needs_attention' if effective_sync_status in ('conflict', 'degraded') or sync_warning_count > 0 or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
-            if result['updates'].get('status') == 'recovery_required' or result['katman']['degisen_yonetilen']:
+            if result['managed']['changed_files']:
                 result['status'] = 'needs_attention'
             if damaged:  # absent on a healthy install, so its JSON stays as before
                 result['damaged_files'] = damaged
@@ -3520,7 +3266,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 else:
                     env_raw = {os.environ[name] for name in (
                         "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID",
-                        "VESPER_SESSION_ID", "PI_SESSION_ID", "CODEX_THREAD_ID",
+                        "VESPER_SESSION_ID", "CODEX_THREAD_ID",
                     ) if os.environ.get(name)}
                 if re.fullmatch(r"[0-9a-f]{24}", args.session) and args.session not in env_raw:
                     key = args.session
@@ -3762,7 +3508,7 @@ def main(argv=None, return_result=False, outside_check=True):
                     session = args.session if re.fullmatch(r"[0-9a-f]{24}", args.session) else usage.session_key(args.session)
                 else:
                     identities = {os.environ[name] for name in (
-                        "VESPER_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "PI_SESSION_ID", "CODEX_THREAD_ID"
+                        "VESPER_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "CODEX_THREAD_ID"
                     ) if os.environ.get(name)}
                     session = usage.session_key(identities.pop()) if len(identities) == 1 else None
                 result = usage.record_feedback(state, args.target, args.verdict, session=session)
@@ -3984,7 +3730,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 if 'session' not in payload and (session := env_session(harness)):
                     payload['session'] = session
             session = payload.get('session')
-            # A raw ID a receipt cannot store takes the checkpoint's and the hook's key (#1415): Hermes
+            # A raw ID a receipt cannot store takes the checkpoint's and the hook's key (#1415).
             # Desktop IDs are too long, channel IDs such as telegram:42 use characters it refuses.
             if isinstance(session, str) and session.strip() and not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', session):
                 from vesper.parallel import receipt_session
@@ -4114,8 +3860,7 @@ def main(argv=None, return_result=False, outside_check=True):
             result = sync.update_task(task_id, payload["expected_revision"], changes)
         if (writes_source(args)
                 and (args.command not in ("note-edit", "homepage-create", "observation") or result.get('status') == 'written')
-                and (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
-                     or os.environ.get("PI_SESSION_ID"))):
+                and (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))):
             mark_session_edit(state, vault, result.get("source"))
         exit_code = 0
         if return_result:
@@ -4168,16 +3913,12 @@ def main(argv=None, return_result=False, outside_check=True):
             # "database disk image is malformed" names no file; this one is rebuilt from the notes.
             error["file"] = str(state / "memory.sqlite3")
             error["hint"] = DAMAGED_REPAIRS["memory.sqlite3"]
-        elif isinstance(getattr(exc, "beyin_hint", None), str):
-            error["hint"] = exc.beyin_hint
+        elif isinstance(getattr(exc, "vesper_hint", None), str):
+            error["hint"] = exc.vesper_hint
         elif isinstance(exc, ValueError) and str(exc) in ERROR_HINTS:
             error["hint"] = ERROR_HINTS[str(exc)]
         elif args.command in ("sync", "receipt", "note-read") and state is not None and state_write_refused(exc, state):
             error.setdefault("hint", STATE_WRITE_REFUSED_HINT)
-        elif isinstance(exc, ImportError) and state is not None and os.path.lexists(state / "update-journal.json"):
-            for key, value in RECOVERY_REQUIRED.items():
-                error.setdefault(key, value)  # a note command keeps its status: error contract
-            error["hint"] = RECOVERY_REQUIRED_HINT
         if return_result:
             return error, code
         print_error(error, sys.stdout if args.command in NOTE_JSON_COMMANDS else sys.stderr)

@@ -57,27 +57,6 @@ def _doctor_jev_mode(mode, provider):
     return JEV_MODES.get(mode, 'unknown')
 
 
-def update_lines(result):
-    status = result.get('status', 'unknown')
-    command = 'py -3' if sys.platform == 'win32' else 'python3'
-    if status == 'available':
-        lines = ['New release available: ' + str(result['version']),
-                 'Release notes: ' + str(result['release_url']),
-                 'To update: ' + command + ' vesper.py update']
-    else:
-        messages = {'disabled': 'Update notifications disabled (no action needed).',
-                    'unknown': 'Update check has not run yet (no action needed).',
-                    'recovery_required': 'Incomplete update or rollback found. To recover: ' + command + ' vesper.py recover',
-                    'unavailable': 'Update check unavailable; current version could not be verified.',
-                    'up_to_date': 'Vesper is up to date: ' + str(result.get('current_version', '?')),
-                    'ahead': 'Installed version is ahead of the official stable release.'}
-        lines = [messages.get(status, 'Release information unavailable.')]
-    if result.get('checked_at'):
-        from datetime import datetime, timezone
-        lines.append('Last check: ' + datetime.fromtimestamp(result['checked_at'], timezone.utc).isoformat())
-    return lines
-
-
 def openrouter_calibration_lines(result):
     """Which OpenRouter answers may change results: only the measured model's (jev status)."""
     block = result.get('openrouter') or {}
@@ -629,9 +608,7 @@ def doctor_attention_count(result):
         count += 1
     if isinstance(result.get('antigravity_pointer'), dict) and result['antigravity_pointer'].get('status') in ('legacy_paths', 'manual_cleanup'):
         count += 1
-    if isinstance(result.get('omp_global_hook'), dict) and result['omp_global_hook'].get('stale'):
-        count += 1
-    count += len(result.get('katman', {}).get('degisen_yonetilen', []))
+    count += len(result.get('managed', {}).get('changed_files', []))
     if result.get('skill_conflicts'):
         count += 1
     if result.get('instruction_conflicts'):
@@ -667,8 +644,6 @@ def doctor_attention_count(result):
         count += 1
     scopes = result.get('project_scopes') if isinstance(result.get('project_scopes'), dict) else {}
     if scopes.get('status') in ('error', 'warning'):
-        count += 1
-    if isinstance(result.get('updates'), dict) and result['updates'].get('status') == 'recovery_required':
         count += 1
     ctx_fill = result.get('context_fill') if isinstance(result.get('context_fill'), dict) else {}
     if ctx_fill.get('status') == 'invalid':
@@ -713,7 +688,6 @@ _HOOK_FILE_CLIENTS = {
     '.claude/settings.local.json': 'claude',
     '.codex/hooks.json': 'codex',
     '.agents/hooks.json': 'antigravity',
-    '.kiro/hooks/vesper.json': 'kiro',
 }
 
 
@@ -787,28 +761,6 @@ def _client_doctor_issues(result):
     if isinstance(pointer, dict) and pointer.get('status') in ('legacy_paths', 'manual_cleanup'):
         add('antigravity', 'stale GEMINI.md block' if pointer['status'] == 'legacy_paths'
             else 'GEMINI.md requires manual cleanup')
-
-    omp_hook = result.get('omp_global_hook')
-    if isinstance(omp_hook, dict):
-        omp_error = omp_hook.get('error')
-        if isinstance(omp_error, str):
-            omp_error = omp_error.strip()
-        if omp_hook.get('stale') is True:
-            add('omp', 'stale global hook copy')
-        elif omp_error and not isinstance(omp_error, bool):
-            add('omp', 'could not check global hook: ' + plain_text(omp_error))
-
-    cov = result.get('receipt_coverage')
-    hermes_missing = cov.get('hermes_without_terminal') if isinstance(cov, dict) else None
-    if type(hermes_missing) is int and hermes_missing > 0:
-        add('hermes', 'missing closing signal')
-
-    if result.get('hermes_module_current') is False:
-        add('hermes', 'registered Hermes gateway may have started with an older Vesper module: restart the gateway if running')
-
-    local_context = result.get('hermes_local_context')
-    if isinstance(local_context, dict) and local_context.get('enabled') is False:
-        add('hermes', 'local CLI/TUI auto context is off: this Hermes revision may not be supported; messaging channels are unaffected')
 
     return issues
 
@@ -1070,17 +1022,14 @@ def _doctor_actionable_lines(result, py_cmd):
     pointer = result.get('antigravity_pointer') or {}
     if pointer.get('status') in ('legacy_paths', 'manual_cleanup'):
         issues.append('Legacy bridge block found in Antigravity GEMINI.md → details: --verbose')
-    omp_global = result.get('omp_global_hook') or {}
-    if omp_global.get('stale'):
-        issues.append('Global OMP hook copy is outdated')
-    for row in result.get('katman', {}).get('degisen_yonetilen', []):
+    for row in result.get('managed', {}).get('changed_files', []):
         reason = {'deleted': 'deleted', 'unreadable': 'unreadable'}.get(row.get('reason'), 'modified')
         issues.append(f"Managed file {reason}: {plain_text(row.get('path'))}")
     if result.get('skill_conflicts'):
         joined = ', '.join(plain_text(x) for x in result['skill_conflicts'])
         issues.append(f"Skill copies diverged: {joined}")
     if result.get('instruction_conflicts'):
-        issues.append('Instruction file contains legacy V2 compiler wording → details: --verbose')
+        issues.append('Instruction file contains conflicting legacy wording → details: --verbose')
     if result.get('receipt_view_conflicts'):
         issues.append(f"Receipt view conflict → {py_cmd} vesper.py sync --recover-views")
     if result.get('exclusions_error'):
@@ -1245,7 +1194,7 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
         else:
             lines.append('Key: ' + ('present' if result.get('key_present') else 'missing'))
         lines += ['Kill switch: ' + ('on' if result.get('kill_switch') else 'off') +
-                  (' (shell only: BEYIN_JEV_DISABLE=1 disables only processes that inherit it)'
+                  (' (shell only: VESPER_JEV_DISABLE=1 disables only processes that inherit it)'
                    if result.get('kill_switch_source') == 'env' else ''),
                   'Last 24h: ' + str(result.get('last_24h', {}).get('calls', 0)) + ' call(s)']
         if result.get('config_issue') == 'provider_not_chosen':
@@ -1333,16 +1282,6 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                           if ctx_fill.get('enabled') else 'off'))
         if result.get('context_fill_notice'):
             lines.append(result['context_fill_notice'])
-        hermes_p = result.get('hermes_platforms') or {}
-        if hermes_p.get('attended') or hermes_p.get('unattended'):
-            h_parts = []
-            if hermes_p.get('attended'):
-                h_parts.append('attended: ' + ', '.join(hermes_p['attended']))
-            if hermes_p.get('unattended'):
-                h_parts.append('unattended: ' + ', '.join(hermes_p['unattended']))
-            lines.append('Hermes platform settings: ' + '; '.join(h_parts))
-        if result.get('hermes_platforms_notice'):
-            lines.append(result['hermes_platforms_notice'])
         if result.get('excluded_components'):
             lines.append('Excluded components: ' + ', '.join(result['excluded_components']))
         if result.get('exclusion_notice'):
@@ -1553,66 +1492,13 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
             lines.append('Backup (info): No second copy of this vault could be verified. Keep a separate backup against disk failure.')
         if attention_count > 0:
             lines.append('Ask your agent to run "vesper doctor" for guided triage.')
-        return '\n'.join(lines + update_lines(result.get('updates', {})))
-    if status == 'recovery_required':
-        return '\n'.join(update_lines(result))
-    if result.get('verification') == 'metadata_only':
-        return '\n'.join(update_lines(result) + ['Metadata check only; package installation was not attempted.'])
-    if command == 'update' and status == 'plan':
-        lines = [f"Update preview {result['current_version']} -> {result['version']}"]
-        labels = {'added': 'Add', 'updated': 'Update', 'removed': 'Remove'}
-        for name, action in result['files'].items():
-            if action in labels:
-                lines.append(labels[action] + ': ' + name)
-        actions = {'register': 'register hooks', 'enable': 'enable hooks',
-                   'clean_legacy': 'clean legacy entries', 'skip': 'skip', 'retire': 'retire registration'}
-        for part, entry in result.get('hook_ownership', {}).items():
-            if entry['state'] == 'on':
-                continue
-            for name, action in entry['files'].items():
-                lines.append(f"{part} ({entry['state']}) {name} — {actions.get(action, action)}")
-            for name, events in entry.get('registered', {}).items():
-                lines.append(f"{part} ({entry['state']}) {name} — Vesper registration still active ({', '.join(events)})")
-        if result.get('trust_review_files'):
-            lines.append('Trust review required: ' + ', '.join(result['trust_review_files']))
         return '\n'.join(lines)
-    if status == 'updated':
-        message = 'Vesper updated: ' + str(result.get('from_version', installed_version or '?')) + ' -> ' + str(result['version'])
-        if result.get('after_update_steps'):
-            step_lines = ['Post-update steps:']
-            for step in result['after_update_steps']:
-                text = step.get('text') or step.get('summary', '')
-                cmd = step.get('command')
-                line = '  - ' + text
-                if cmd:
-                    line += f' ({cmd})'
-                step_lines.append(line)
-            message += '\n' + '\n'.join(step_lines)
-        if result.get('removed'):
-            message += '\nExcluded components removed: ' + ', '.join(result['removed']) + '.'
-        if result.get('preserved_excluded'):
-            message += '\nExcluded but modified files preserved: ' + ', '.join(result['preserved_excluded']) + '.'
-        if result.get('orphaned_legacy_state'):
-            message += ('\nFound ' + str(len(result['orphaned_legacy_state'])) + ' orphaned V2 flush record(s) '
-                        '(status inflight, writer no longer running); not blocking, files untouched.')
-        if result.get('stale_legacy_locks'):
-            message += ('\nFound ' + str(len(result['stale_legacy_locks'])) + ' stale V2 lock folder(s) '
-                        '(prompt_count.*.lock, older than 8 days); not blocking, files untouched.')
-    elif status == 'available':
-        message = 'New release available: ' + str(result.get('current_version', '?')) + ' -> ' + str(result['version']) + '\nTo update: python3 vesper.py update'
-    elif status == 'noop':
-        message = 'Vesper is up to date: ' + str(result.get('version', installed_version or '?'))
-    elif status == 'dismissed':
-        message = 'Update notice dismissed for version: ' + result['version']
-    elif status in ('uninstalled', 'rolled_back'):
-        message = ('Uninstall complete. User notes were preserved.' if status == 'uninstalled'
-                   else 'Rolled back to previous version: ' + str(result.get('version', '?')))
+    if status == 'uninstalled':
+        message = 'Uninstall complete. User notes were preserved.'
         if result.get('kept_conflicts'):
             message += ('\nFiles left untouched because they changed after the interrupted operation: ' +
                         ', '.join(plain_text(name) for name in result['kept_conflicts']) +
                         '. Transaction journal saved in state: ' + plain_text(str(result.get('abandoned_journal', ''))))
-    elif status == 'recovered':
-        message = 'Interrupted operation recovered. Version: ' + str(result.get('version', '?'))
     elif command == 'context':
         records = result.get('records', [])
         message = '\n\n'.join(plain_text(r.get('source', '')) + '\n' + terminal_text(r.get('text', ''))
@@ -1663,21 +1549,6 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
     elif command == 'bridge':
         status = result.get('status')
         harness = result.get('harness', 'unknown')
-        if status == 'installed' and harness == 'openbot':
-            lines = ['OpenBot workspace bridge installed:']
-            for path in result.get('backup_files') or []:
-                lines.append('  Backup of previous AGENTS.md: ' + plain_text(path))
-            for path in result.get('agent_files') or []:
-                lines.append('  Agent instructions: ' + plain_text(path))
-            for path in result.get('skill_files') or []:
-                lines.append('  Skill: ' + plain_text(path))
-            if result.get('project_roots'):
-                lines.append('  Covered agent roots: ' + ', '.join(plain_text(r) for r in result['project_roots']))
-            for warning in result.get('warnings') or []:
-                lines.append('  Warning: ' + plain_text(warning))
-            for cmd in result.get('recommended_commands') or []:
-                lines.append('  Recommended provider bridge: ' + plain_text(cmd))
-            return '\n'.join(lines)
         if status == 'installed':
             lines = ['Global bridge installed (' + harness + '):']
             if result.get('hook_file'):
@@ -1695,17 +1566,6 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
                 lines.append('Existing user settings preserved; .bak backup created.')
             return '\n'.join(lines)
         elif status == 'uninstalled':
-            if harness == 'openbot':
-                lines = ['OpenBot workspace bridge removed:']
-                for path in result.get('backup_files') or []:
-                    lines.append('  Backup of previous AGENTS.md: ' + plain_text(path))
-                for path in result.get('agent_files') or []:
-                    lines.append('  Cleaned instructions: ' + plain_text(path))
-                for path in result.get('skill_files') or []:
-                    lines.append('  Removed skill: ' + plain_text(path))
-                lines.append('  Removed items: ' + str(result.get('removed_count', 0)))
-                lines.append('User instruction and skill files were preserved.')
-                return '\n'.join(lines)
             lines = ['Global bridge removed (' + harness + '):']
             if result.get('hook_file'):
                 lines.append('  Hook config: ' + plain_text(result['hook_file']))
@@ -1749,7 +1609,6 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
 
 TRUST_REVIEW = {
     '.codex/hooks.json': 'Codex: /hooks trust review',
-    '.kiro/hooks/vesper.json': 'Kiro: Agent Hooks panel or CLI /hooks review',
     '.agents/hooks.json': 'Antigravity: trust the vault folder',
     '.claude/settings.local.json': 'Claude Code: no extra review required',
 }
@@ -1834,14 +1693,14 @@ def read_runtime_pin(vault):
     import stat
     path = os.path.join(vault, '.vesper-runtime.json')
     if not stat.S_ISREG(os.stat(path).st_mode):
-        raise OSError('.vesper-runtime.json normal bir dosya degil')
+        raise OSError('.vesper-runtime.json is not a regular file')
     descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0))
     with open(descriptor, 'rb') as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise OSError('.vesper-runtime.json normal bir dosya degil')
+            raise OSError('.vesper-runtime.json is not a regular file')
         data = stream.read(RUNTIME_PIN_BYTES + 1)
     if len(data) > RUNTIME_PIN_BYTES:
-        raise ValueError('.vesper-runtime.json beklenenden buyuk')
+        raise ValueError('.vesper-runtime.json is larger than expected')
     try:
         return json.loads(data.decode('utf-8-sig'))
     except RecursionError:  # as vesper.core.load_json: nesting past the decoder's limit is malformed JSON
@@ -1851,19 +1710,19 @@ def read_runtime_pin(vault):
 def _guard_scripts_folder(directory):
     """Put the vault's scripts folder first on sys.path, serving only Vesper's own modules."""
     folder = str(directory)
-    path = Path(directory) / 'beyin' / 'import_guard.py'
+    path = Path(directory) / 'vesper' / 'import_guard.py'
     try:
-        guard = sys.modules.get('beyin.import_guard')
+        guard = sys.modules.get('vesper.import_guard')
         known = getattr(guard, '__file__', None)
         if not known or Path(known).resolve() != path.resolve():
-            guard = type(sys)('beyin.import_guard')
+            guard = type(sys)('vesper.import_guard')
             guard.__file__ = str(path)
             exec(compile(path.read_bytes(), guard.__file__, 'exec', dont_inherit=True), guard.__dict__)
         protected = guard.protect(folder) is True
     except Exception:
         protected = False
     if protected:
-        sys.modules['beyin.import_guard'] = guard
+        sys.modules['vesper.import_guard'] = guard
         if sys.path[:1] != [folder]:
             sys.path.insert(0, folder)
     elif folder not in sys.path:
@@ -2057,8 +1916,8 @@ def _print_version(as_json):
     # Only the stamp the installer and updater write and accept. A damaged one (BOM, extra
     # lines, control characters) is unknown, not echoed to a terminal or a legacy code page.
     if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
-        print(json.dumps({'error': 'VersionUnknown', 'message': 'Vesper surumu bilinmiyor: .vesper-version okunamadi veya gecersiz.'})
-              if as_json else 'Vesper surumu bilinmiyor: .vesper-version okunamadi veya gecersiz.', file=sys.stderr)
+        print(json.dumps({'error': 'VersionUnknown', 'message': 'Vesper version unknown: .vesper-version is unreadable or invalid.'})
+              if as_json else 'Vesper version unknown: .vesper-version is unreadable or invalid.', file=sys.stderr)
         return 1
     print(json.dumps({'version': version}) if as_json else 'Vesper ' + version)
     return 0
@@ -2109,11 +1968,11 @@ def main(argv=None):
             installed_version = None
         config_path = vault / '.vesper-runtime.json'
         if not config_path.is_file():
-            raise ValueError('Kurulum ayari eksik; install.py ile bu vault kurulumunu tamamlayin.')
+            raise ValueError('Installation config missing; complete setup for this vault with install.py.')
         try:
             config = read_runtime_pin(vault)
         except ValueError as exc:  # JSONDecodeError, UnicodeDecodeError or too large: name the file (#587)
-            raise ValueError('Kurulum ayari okunamadi: .vesper-runtime.json gecerli JSON degil (' + str(exc) + ').') from None
+            raise ValueError('Installation config unreadable: .vesper-runtime.json is not valid JSON (' + str(exc) + ').') from None
         directory = vault / '.claude/scripts'
         _guard_scripts_folder(directory)
         cli = None
