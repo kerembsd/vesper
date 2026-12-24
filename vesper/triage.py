@@ -977,38 +977,38 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
 def generate_recommendations(inbox: dict, tasks: dict, digest: dict, companion: dict, vault: Path | None = None, has_yakala: bool | None = None, threads: dict | None = None) -> list[str]:
     recs = []
     if tasks.get('status') == 'partial':
-        recs.append('Gorev taramasi eksik; sayilar yalniz okunabilen kaynaklari kapsiyor. Dosya/klasor erisimini kontrol edip triage komutunu yeniden calistirin.')
+        recs.append('Task scan incomplete; counts include only readable sources. Check file/folder permissions and rerun triage.')
     if inbox.get('count', 0) > 0:
         recs.append(
-            f"Gelen kutusunda bekleyen {inbox['count']} kaynak var. Kalici bilgi notlarina donusturmek icin 'note-create' / beyin skill'inin ham notu bilgi notuna cevirme akisini kullanin."
+            f"{inbox['count']} pending source(s) in inbox. Use note-create or the vesper skill to distill raw notes into lasting knowledge."
         )
     if tasks.get('stale_count', 0) > 0:
         recs.append(
-            f"{tasks['stale_count']} gorev {tasks['stale_days_threshold']} gunden uzun suredir hareketsiz (waiting/blocked dahil). Bu gorevleri tamamlayin, takibini yapin veya guncelleyin."
+            f"{tasks['stale_count']} task(s) inactive for over {tasks['stale_days_threshold']} days (including waiting/blocked). Complete, follow up on, or update them."
         )
     if tasks.get('undated_count', 0) > 0:
         recs.append(
-            f"{tasks['undated_count']} gorevde frontmatter tarih bilgisi (updated_at/created_at) eksik. Senkron guvenligi icin tarih ekleyin."
+            f"{tasks['undated_count']} task(s) missing frontmatter date fields (updated_at/created_at). Add dates for reliable tracking."
         )
     if threads and threads.get('stale_count', 0):
-        recs.append(f"{threads['stale_count']} acik konunun son ISO tarih anmasi eski; gercek durumu kaynagindan dogrulayin.")
+        recs.append(f"{threads['stale_count']} open thread(s) have an old latest ISO date mention; verify current status from their source.")
     if companion.get('active_threads', 0) > 4:
         recs.append(
-            f"Threads.md icinde {companion['active_threads']} aktif konu var. Tamamlananlari 'vesper.py companion-compact' ile arsivleyin."
+            f"{companion['active_threads']} active threads in Threads.md. Archive finished items with 'vesper.py companion-compact'."
         )
     if companion.get('rules_count', 0) > 35:
         recs.append(
-            f"Rules.md dosyasinda {companion['rules_count']} kural birikmis. Ajanin dikkat penceresini rahatlatmak icin eski veya genel kurallari sadelestirin."
+            f"{companion['rules_count']} rules accumulated in Rules.md. Simplify old or overly broad rules to keep the context window sharp."
         )
     if digest.get('count', 0) == 0:
         recs.append(
-            f"Son {digest['digest_days']} gunde yeni bilgi/karar notu uretilmedi. Ogrenilenleri knowledge/ altina damitin."
+            f"No new knowledge/decision notes produced in the last {digest['digest_days']} days. Distill lasting learnings under knowledge/."
         )
     else:
         mtime_count = digest.get('mtime_count', 0)
-        mtime_note = f" ({mtime_count} notta mtime'a dayandi)" if mtime_count > 0 else ""
+        mtime_note = f" ({mtime_count} relied on mtime)" if mtime_count > 0 else ""
         recs.append(
-            f"Son {digest['digest_days']} gunde {digest['count']} bilgi notu tarih onceligine gore yeni sayildi{mtime_note}; ritim saglikli."
+            f"{digest['count']} knowledge note(s) counted as recent by date priority in the last {digest['digest_days']} days{mtime_note}; cadence is healthy."
         )
     return recs
 
@@ -1030,7 +1030,7 @@ def triage(
     threads_report = scan_stale_threads(vault, now_ts, stale_days=stale_days, state=state)
     recs = generate_recommendations(inbox_report_res, tasks_report, digest_report, companion_report, vault=vault, threads=threads_report)
     if review and review.get('due_count', 0):
-        recs.append(f"{review['due_count']} notun yeniden bakma tarihi (review_at) geldi; kaynaklari gozden gecirin. Bu bir gorev veya otomatik terfi degildir.")
+        recs.append(f"{review['due_count']} note(s) reached their review_at date; review their sources. This is informational, not a task or automatic promotion.")
 
     return {
         'schema': 1,

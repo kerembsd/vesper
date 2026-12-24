@@ -757,8 +757,8 @@ STATE_WRITE_REFUSED_HINT = (
 # Without the folder's contents every check reads "missing" or "damaged" (or raises, before Python 3.14),
 # and following that advice would reinstall or delete a healthy state (#1680).
 STATE_LISTING_REFUSED_HINT = (
-    "Bu istemci state klasorunu listeleyemiyor (sandbox ya da izin); saglik raporu burada cikarilamaz. Yeniden "
-    "kurmayin, dosya silmeyin, izinleri genisletmeyin; komutu sandbox disinda ya da normal bir terminalde calistirin.")
+    "This client cannot list the state folder (sandbox or permissions); health cannot be reported here. "
+    "Do not reinstall, delete files, or widen permissions; run the command outside the sandbox or in a regular terminal.")
 # The hook's permission_refused: "this client may not write here", not a full disk or an I/O error.
 STATE_PERMISSION_REFUSALS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
 # An update or rollback replaces the runtime one file at a time. Until recover finishes an interrupted
@@ -770,31 +770,26 @@ RECOVERY_REQUIRED_HINT = (
     "Run: vesper.py recover")
 # The way out for each settings or state file doctor can find damaged. Never a key of the file itself.
 DAMAGED_REPAIRS = {
-    '.vesper-preferences.json': ('Dosyayi duzeltin ya da yerine bir profil yazin: vesper.py preferences --profile normal '
-                                '(eski dosya yanina saklanir). Duzelene kadar otomatik vault baglami verilmez.'),
-    '.vesper-workspaces.json': 'Dosyayi duzeltin; duzelene kadar vesper.py context calismaz.',
-    '.vesper-person-template.json': 'Dosyayi duzeltin ya da silin (silinirse varsayilan seed kullanilir).',
-    '.vesper-daily-layout.json': 'Dosyayi duzeltin; duzelene kadar daily oturum ozeti gorunumleri oldugu gibi kalir.',
-    '.vesper-parts.json': ('Dosyayi duzeltin. Hangi parcayi kapattiginiz okunamadigi icin bu dosyanin acip kapattigi '
-                          'hooks/claude, hooks/codex, seed/person-template, seed/companion, jobs/skill-mirror ve '
-                          "jobs/receipt-gate bekler. Kisi sablonu ve companion notlari ekilmez, skill'ler kokler arasinda "
-                          'esitlenmez, kanca kayitlari oldugu gibi korunur, receipt kapisi bekler. Dosyayi silerseniz bu '
-                          'dosyadaki kararlar kalkar.'),
-    'hook-health.json': ('Bir sonraki kanca calismasi bu dosyayi yeniden yazar; hemen temizlemek icin state '
-                         'klasorunden silebilirsiniz.'),
-    'hook-error.json': ('Basarili bir sonraki kanca calismasi bu dosyayi kaldirir; hemen temizlemek icin state '
-                        'klasorunden silebilirsiniz.'),
-    'receipt-gaps.json': 'Bir sonraki vesper.py sync bu dosyayi yeniden yazar; state klasorunden silebilirsiniz.',
-    'v3-install.json': ('Kurulum kaydi okunamiyor; dosyayi state klasorunun yedeginden geri yukleyin ya da paketteki '
-                        'install.py kurucusunu ayni vault ve state ile yeniden calistirin.'),
-    'v2-migration.json': ('Dosyayi state klasorunun yedeginden geri yukleyin; duzelene kadar daily oturum ozeti '
-                          'gorunumleri oldugu gibi kalir, kayit ve arama calisir.'),
-    'memory.sqlite3': ('Yerel indeks bozuk; Markdown notlarindan yeniden kurulur: state klasorundeki memory.sqlite3 '
-                       'dosyasini yedege tasiyin (ornegin memory.sqlite3.bozuk), sonra vesper.py sync ve '
-                       'vesper.py sync --recover-views calistirin.'),
+    '.vesper-preferences.json': ('Fix the file or replace it with a profile: vesper.py preferences --profile normal '
+                                 '(the old copy is kept beside it). Automatic vault context is paused until fixed.'),
+    '.vesper-workspaces.json': 'Fix the file; vesper.py context is unavailable until fixed.',
+    '.vesper-person-template.json': 'Fix or delete the file (deleting restores the default seed).',
+    '.vesper-daily-layout.json': 'Fix the file; daily receipt views stay as-is until fixed.',
+    '.vesper-parts.json': ('Fix the file. Because disabled parts cannot be read, hooks/claude, hooks/codex, '
+                           'seed/person-template, seed/companion, jobs/skill-mirror, and jobs/receipt-gate stay paused. '
+                           'Deleting the file clears these overrides.'),
+    'hook-health.json': 'The next hook run rewrites this file; you may delete it from the state folder to clear it now.',
+    'hook-error.json': 'The next successful hook run removes this file; you may delete it from the state folder to clear it now.',
+    'receipt-gaps.json': 'The next vesper.py sync rewrites this file; you may delete it from the state folder.',
+    'v3-install.json': ('Install record is unreadable; restore it from a state backup or rerun install.py '
+                        'with the same vault and state.'),
+    'v2-migration.json': ('Restore the file from a state backup; until fixed, daily receipt views stay as-is '
+                          'while recording and search continue working.'),
+    'memory.sqlite3': ('Local index is damaged and can be rebuilt from Markdown: move memory.sqlite3 in the state '
+                       'folder aside as a backup, then run vesper.py sync and vesper.py sync --recover-views.'),
 }
-GIT_CONFLICT_REPAIR = ('Dosyada git cakisma isaretleri var: iki surumu birlestirip <<<<<<<, ======= ve >>>>>>> '
-                       'satirlarini kaldirin. ')
+GIT_CONFLICT_REPAIR = ('File contains git conflict markers: merge both versions and remove <<<<<<<, =======, '
+                       'and >>>>>>> lines. ')
 
 
 def _has_conflict_markers(path):

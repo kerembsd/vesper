@@ -89,8 +89,8 @@ WORKER_SPAWN_REFUSED_NOTE = (
 # still readable afterwards. A full disk or an I/O error has its own failure path (#417).
 PERMISSION_REFUSALS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
 RECEIPT_LEARNING_GUIDANCE = (
-    " Add a separate line in the receipt summary using 'Öğrenilen: <one sentence>' or 'Learned: <one sentence>'. "
-    "If there was no lasting learning, use 'Öğrenilen: yok (<reason>)'."
+    " Add a separate line in the receipt summary using 'Learned: <one sentence>' (or 'Öğrenilen: <one sentence>'). "
+    "If there was no lasting learning, use 'Learned: none (<reason>)'."
 )
 RECEIPT_REMINDER = (
     "Files were edited in this session but no receipt was written after the edits. If the work is done, write one now: "
@@ -108,7 +108,7 @@ KNOWLEDGE_REMINDER = (
     "if no permanent note is required, state that in one sentence to proceed."
 )
 NO_LEARNING_CHALLENGE_REMINDER = (
-    "Receipt declared no learnings ('Öğrenilen: yok') but files were edited in this session. "
+    "Receipt declared no learnings ('Learned: none' / 'Öğrenilen: yok') but files were edited in this session. "
     "Lasting lessons must be distilled into knowledge/ or staged as candidates: "
     'python3 vesper.py learn --session {session} --candidate "Lesson" --source PATH. PATH is the vault-relative '
     "file the lesson comes from; a later receipt of this session that lists it in refs closes the candidate. "

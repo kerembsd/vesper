@@ -93,11 +93,11 @@ def receipt_advice(sync, receipt):
             return None
         kind = _review_kind(sync.root, sync.state, source, event, submission_db=db)
     if kind in ('missing_label', 'empty_label'):
-        return {'reason': kind, 'hint': 'Sonraki iş kaydında ayrı bir satıra “Öğrenilen: <tek cümle>” '
-                'veya “Öğrenilen: yok (gerekçe)” yazın. Önceki kaydı değiştirmeyin.'}
+        return {'reason': kind, 'hint': "Add a separate line to your next receipt: 'Learned: <one sentence>' "
+                "or 'Learned: none (<reason>)'. Do not edit the previous receipt."}
     if kind == 'declared':
-        return {'reason': 'no_concept_ref', 'hint': 'Bu kayıtta kavram notu belirtilmedi. Ders kalıcıysa ve '
-                'daha sonra işlenmediyse python3 vesper.py learn --review ile kaynağı doğrulayın.'}
+        return {'reason': 'no_concept_ref', 'hint': 'No concept note was referenced in this receipt. If the lesson '
+                'is lasting and has not been distilled yet, verify the source with python3 vesper.py learn --review.'}
     return None
 
 
