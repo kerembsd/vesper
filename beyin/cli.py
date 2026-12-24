@@ -11,13 +11,13 @@ if __name__ == "__main__" and sys.path and not getattr(sys.flags, "safe_path", F
     # vault's runtime wins over a Beyin copy on PYTHONPATH; without the guard (the source tree has
     # none beside this file) it goes last.
     def _guarded(folder):
-        guard = type(sys)("beyin_v3_import_guard")
-        guard.__file__ = __import__("os").path.join(folder, "beyin_v3_import_guard.py")
+        guard = type(sys)("beyin.import_guard")
+        guard.__file__ = __import__("os").path.join(folder, "beyin", "import_guard.py")
         with open(guard.__file__, "rb") as source:  # no bytecode cache in the vault
             exec(compile(source.read(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
         if guard.protect(folder) is not True:
             return False
-        sys.modules["beyin_v3_import_guard"] = guard
+        sys.modules["beyin.import_guard"] = guard
         return True
     _folder = sys.path.pop(0)
     try:
@@ -786,7 +786,7 @@ DAMAGED_REPAIRS = {
                         'klasorunden silebilirsiniz.'),
     'receipt-gaps.json': 'Bir sonraki beyin.py sync bu dosyayi yeniden yazar; state klasorunden silebilirsiniz.',
     'v3-install.json': ('Kurulum kaydi okunamiyor; dosyayi state klasorunun yedeginden geri yukleyin ya da paketteki '
-                        'install_v3.py kurucusunu ayni vault ve state ile yeniden calistirin.'),
+                        'kur.py kurucusunu ayni vault ve state ile yeniden calistirin.'),
     'v2-migration.json': ('Dosyayi state klasorunun yedeginden geri yukleyin; duzelene kadar daily oturum ozeti '
                           'gorunumleri oldugu gibi kalir, kayit ve arama calisir.'),
     'memory.sqlite3': ('Yerel indeks bozuk; Markdown notlarindan yeniden kurulur: state klasorundeki memory.sqlite3 '
@@ -1137,6 +1137,7 @@ def hook_paths(vault: Path, state: Path | None = None, *, limit: int | None = 20
             continue
         handlers = []
         if name == ".kiro/hooks/beyin-v3.json":
+            kiro_script = vault / ".claude/scripts/beyin_v3_kiro.py"
             for item in data.get("hooks", []) if isinstance(data.get("hooks"), list) else ():
                 if isinstance(item, dict) and isinstance(item.get("action"), dict):
                     command = item["action"].get("command")
@@ -1453,6 +1454,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
         changes = []
 
         if name == ".kiro/hooks/beyin-v3.json":
+            kiro_script = vault / ".claude/scripts/beyin_v3_kiro.py"
             for item in data.get("hooks", []) if isinstance(data.get("hooks"), list) else ():
                 if not isinstance(item, dict) or not isinstance(item.get("action"), dict):
                     continue

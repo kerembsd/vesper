@@ -1,11 +1,27 @@
-"""Çevrimdışı yerel arama başlatıcısı (Claude Code, Codex ve Antigravity için salt-okunur)."""
+"""Offline read-only local search launcher for Vesper (Claude Code, Codex, Antigravity)."""
 from __future__ import annotations
 
 import argparse
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
+
+
+def _lang() -> str:
+    raw = os.environ.get("VESPER_LANG") or ""
+    if not raw:
+        for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+            val = os.environ.get(var, "")
+            if val:
+                raw = val
+                break
+    return "tr" if raw.strip().lower().startswith("tr") else "en"
+
+
+def _msg(en: str, tr: str) -> str:
+    return tr if _lang() == "tr" else en
 
 
 def _discover_vault(explicit: str | None) -> Path | None:
@@ -40,15 +56,26 @@ def main(argv: list[str] | None = None) -> int:
         vault = _discover_vault(None)
         if vault is None:
             print(
-                "Kullanım: local_search.py [--vault KASA] [--client codex|claude|antigravity] "
-                "[--limit N] [--project AD] [--json] [--no-color] [sorgu ...]\n"
-                "Not: Kurulu kasada doğrudan `python3 beyin.py ara [sorgu]` de kullanılabilir."
+                _msg(
+                    "Usage: local_search.py [--vault VAULT] [--client codex|claude|antigravity] "
+                    "[--limit N] [--project NAME] [--json] [--no-color] [query ...]\n"
+                    "Note: Inside an installed vault you can also run `python3 beyin.py search [query]`.",
+                    "Kullanım: local_search.py [--vault KASA] [--client codex|claude|antigravity] "
+                    "[--limit N] [--project AD] [--json] [--no-color] [sorgu ...]\n"
+                    "Not: Kurulu kasada doğrudan `python3 beyin.py ara [sorgu]` de kullanılabilir.",
+                )
             )
             return 0
 
     vault = _discover_vault(known.vault)
     if vault is None or not vault.is_dir():
-        print("Kasa bulunamadı. --vault /yol/kasa ile kasa klasörünü belirtin.", file=sys.stderr)
+        print(
+            _msg(
+                "Vault not found. Specify the vault folder with --vault /path/to/vault.",
+                "Kasa bulunamadı. --vault /yol/kasa ile kasa klasörünü belirtin.",
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     rt = vault / ".beyin-runtime.json"
@@ -60,11 +87,23 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("missing state")
         state = Path(state_val).expanduser().resolve()
     except (OSError, ValueError, KeyError, TypeError):
-        print(f"Geçersiz veya eksik .beyin-runtime.json ({vault}). --vault ile kasa yolunu verin.", file=sys.stderr)
+        print(
+            _msg(
+                f"Invalid or missing .beyin-runtime.json ({vault}). Pass the vault path with --vault.",
+                f"Geçersiz veya eksik .beyin-runtime.json ({vault}). --vault ile kasa yolunu verin.",
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     if not scripts.is_dir():
-        print(f"Kurulu .claude/scripts bulunamadı: {scripts}", file=sys.stderr)
+        print(
+            _msg(
+                f"Installed .claude/scripts not found: {scripts}",
+                f"Kurulu .claude/scripts bulunamadı: {scripts}",
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     _protect_imports(scripts)
@@ -74,7 +113,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from beyin.search_cli import run_search
     except Exception as exc:
-        print(f"Arama modülü yüklenemedi: {exc}", file=sys.stderr)
+        print(
+            _msg(
+                f"Could not load search module: {exc}",
+                f"Arama modülü yüklenemedi: {exc}",
+            ),
+            file=sys.stderr,
+        )
         return 1
 
     return run_search(vault, state, forwarded, prog="local_search.py")

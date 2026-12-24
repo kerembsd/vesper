@@ -40,8 +40,10 @@ def _search_once(
     result = store.context_for(
         client,
         query,
-        strict=True,
+        explicit=True,
+        strict=False,
         project=project,
+        limit=limit,
         budget_chars=budget_chars,
         write_passages=False,
     )
@@ -57,17 +59,56 @@ def _search_once(
     }
 
 
-def build_parser(prog: str = "beyin.py ara") -> argparse.ArgumentParser:
+def _msg(lang: str, en: str, tr: str) -> str:
+    return tr if lang == "tr" else en
+
+
+def build_parser(prog: str = "beyin.py search", lang: str | None = None) -> argparse.ArgumentParser:
+    resolved = detect_lang(lang)
     parser = argparse.ArgumentParser(
         prog=prog,
-        description="Yerel Beyin kasasında çevrimdışı ve salt-okunur arama.",
+        description=_msg(
+            resolved,
+            "Offline, read-only search across your local Vesper vault.",
+            "Yerel Vesper kasasında çevrimdışı ve salt-okunur arama.",
+        ),
     )
-    parser.add_argument("--client", choices=VALID_CLIENTS, default="codex", help="İstemci profili (varsayılan: codex)")
-    parser.add_argument("--limit", type=int, default=8, help="En fazla sonuç sayısı (1..30, varsayılan: 8)")
-    parser.add_argument("--project", default=None, help="Belirli bir proje kapsamıyla sınırla")
-    parser.add_argument("--json", action="store_true", help="Makine okunur JSON çıktısı")
-    parser.add_argument("--no-color", action="store_true", help="Terminal renklerini kapat")
-    parser.add_argument("query", nargs="*", help="Tek seferlik sorgu (boş bırakılırsa etkileşimli arama açılır)")
+    parser.add_argument(
+        "--client",
+        choices=VALID_CLIENTS,
+        default="codex",
+        help=_msg(resolved, "Client profile (default: codex)", "İstemci profili (varsayılan: codex)"),
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=8,
+        help=_msg(resolved, "Max results (1..30, default: 8)", "En fazla sonuç sayısı (1..30, varsayılan: 8)"),
+    )
+    parser.add_argument(
+        "--project",
+        default=None,
+        help=_msg(resolved, "Restrict results to a project scope", "Belirli bir proje kapsamıyla sınırla"),
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help=_msg(resolved, "Machine-readable JSON output", "Makine okunur JSON çıktısı"),
+    )
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help=_msg(resolved, "Disable terminal colors", "Terminal renklerini kapat"),
+    )
+    parser.add_argument(
+        "query",
+        nargs="*",
+        help=_msg(
+            resolved,
+            "One-shot query (omit to open interactive search)",
+            "Tek seferlik sorgu (boş bırakılırsa etkileşimli arama açılır)",
+        ),
+    )
     return parser
 
 
@@ -77,10 +118,11 @@ def run_search(
     argv: list[str],
     *,
     force_json: bool = False,
-    prog: str = "beyin.py ara",
+    prog: str = "beyin.py search",
 ) -> int:
-    """Execute `beyin.py ara` against an existing vault and external state directory."""
-    parser = build_parser(prog=prog)
+    """Execute `beyin.py search` / `ara` against an existing vault and external state directory."""
+    lang = detect_lang()
+    parser = build_parser(prog=prog, lang=lang)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -88,7 +130,7 @@ def run_search(
 
     as_json = bool(force_json or args.json)
     if not 1 <= args.limit <= 30:
-        msg = "--limit 1 ile 30 arasında olmalıdır."
+        msg = _msg(lang, "--limit must be between 1 and 30.", "--limit 1 ile 30 arasında olmalıdır.")
         if as_json:
             _print_json({"error": "ValueError", "message": msg}, sys.stderr)
         else:
@@ -98,7 +140,7 @@ def run_search(
     vault = vault.expanduser().resolve()
     state = state.expanduser().resolve()
     if state == vault or vault in state.parents:
-        msg = "Durum (state) klasörü kasanın dışında olmalıdır."
+        msg = _msg(lang, "State directory must be outside the vault.", "Durum (state) klasörü kasanın dışında olmalıdır.")
         if as_json:
             _print_json({"error": "InvalidStatePath", "message": msg}, sys.stderr)
         else:
@@ -107,7 +149,11 @@ def run_search(
 
     db_path = state / "memory.sqlite3"
     if not db_path.is_file():
-        msg = "Yerel indeks henüz oluşturulmadı. Önce çalıştırın: python3 beyin.py sync"
+        msg = _msg(
+            lang,
+            "Local index has not been built yet. Run first: python3 beyin.py sync",
+            "Yerel indeks henüz oluşturulmadı. Önce çalıştırın: python3 beyin.py sync",
+        )
         if as_json:
             _print_json({"error": "IndexMissing", "message": msg, "state": str(state)}, sys.stderr)
         else:
@@ -122,7 +168,11 @@ def run_search(
     try:
         store = MemoryStore(state, vault, read_only=True)
     except (sqlite3.Error, ValueError, OSError) as exc:
-        msg = f"Veritabanı salt-okunur açılamadı: {sanitize_inline(exc)}"
+        msg = _msg(
+            lang,
+            f"Could not open database read-only: {sanitize_inline(exc)}",
+            f"Veritabanı salt-okunur açılamadı: {sanitize_inline(exc)}",
+        )
         if as_json:
             _print_json({"error": type(exc).__name__, "message": msg}, sys.stderr)
         else:
@@ -136,7 +186,7 @@ def run_search(
         if one_shot:
             query = " ".join(args.query).strip()
             if not query:
-                msg = "Arama sorgusu boş olamaz."
+                msg = _msg(lang, "Search query cannot be empty.", "Arama sorgusu boş olamaz.")
                 if as_json:
                     _print_json({"error": "EmptyQuery", "message": msg}, sys.stderr)
                 else:
@@ -153,7 +203,7 @@ def run_search(
                     budget_chars=budget,
                 )
             except (sqlite3.Error, ValueError, OSError) as exc:
-                msg = f"Arama hatası: {sanitize_inline(exc)}"
+                msg = _msg(lang, f"Search error: {sanitize_inline(exc)}", f"Arama hatası: {sanitize_inline(exc)}")
                 if as_json:
                     _print_json({"error": type(exc).__name__, "message": msg}, sys.stderr)
                 else:
@@ -174,14 +224,13 @@ def run_search(
                 )
             return 0
 
-        # Interactive REPL mode
-        lang = detect_lang()
+        # Interactive REPL mode (never print prompts to stdout in JSON mode).
         if not as_json:
             if lang == "tr":
                 print(f"Vesper · yerel arama ({vault.name})  [çıkış: Enter]")
             else:
                 print(f"Vesper · local search ({vault.name})  [exit: Enter]")
-        prompt_str = "\nara › " if lang == "tr" else "\nsearch › "
+        prompt_str = "" if as_json else ("\nara › " if lang == "tr" else "\nsearch › ")
         while True:
             try:
                 raw = input(prompt_str)
@@ -203,7 +252,7 @@ def run_search(
                     budget_chars=budget,
                 )
             except (sqlite3.Error, ValueError, OSError) as exc:
-                msg = f"Arama hatası: {sanitize_inline(exc)}"
+                msg = _msg(lang, f"Search error: {sanitize_inline(exc)}", f"Arama hatası: {sanitize_inline(exc)}")
                 if as_json:
                     _print_json({"error": type(exc).__name__, "message": msg}, sys.stderr)
                 else:

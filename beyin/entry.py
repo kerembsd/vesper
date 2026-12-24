@@ -2286,29 +2286,75 @@ def load_cli(directory):
 _GLOBAL_VALUE_FLAGS = frozenset(('--vault', '--state'))
 _ALWAYS_JSON_COMMANDS = frozenset(('hook', 'note-read', 'note-edit', 'homepage-create', 'session-writes', 'session-undo', 'receipt-forget-preview',
                                    'receipt-forget', 'observation'))  # observation: the id, reading, quote and code stay together
+_VALUE_TAKING_OPTIONS = frozenset((
+    '--vault', '--state', '--project', '--client', '--limit', '--harness', '--event-id',
+    '--summary', '--summary-file', '--ref', '--link', '--file', '--source', '--session',
+    '--session-key', '--target', '--folder', '--name', '--kind', '--description', '--rules',
+    '--audience', '--status', '--budget-chars', '--also', '--share', '--since', '--until',
+    '--days', '--months', '--stale-days', '--digest-days', '--threshold', '--min-shared',
+    '--scope', '--candidate', '--resolve', '--verdict', '--reason', '--confirm', '--text',
+    '--provider', '--model', '--base-url', '--profile', '--note-language', '--context-mode',
+    '--context-chars', '--index-exclude-dir', '--index-include-dir', '--index-exclude-root-dir',
+    '--index-include-root-dir', '--action', '--workspace-id', '--record-id', '--event',
+))
 
 
-def _scan_leading_argv(argv):
-    """Scan leading global options before the subcommand (#955).
+def _strip_mode_flags(argv):
+    """Extract --json / --human / --print-config flags without touching values or args after `--`."""
+    force_json = False
+    has_human = False
+    out = []
+    i = 0
+    after_double_dash = False
+    while i < len(argv):
+        arg = argv[i]
+        if after_double_dash:
+            out.append(arg)
+            i += 1
+            continue
+        if arg == '--':
+            after_double_dash = True
+            out.append(arg)
+            i += 1
+            continue
+        if arg in _VALUE_TAKING_OPTIONS and i + 1 < len(argv):
+            out.extend((arg, argv[i + 1]))
+            i += 2
+            continue
+        if arg == '--json':
+            force_json = True
+            i += 1
+            continue
+        if arg == '--human':
+            has_human = True
+            i += 1
+            continue
+        if arg == '--print-config':
+            force_json = True
+            out.append(arg)
+            i += 1
+            continue
+        out.append(arg)
+        i += 1
+    return out, force_json, has_human
 
-    Returns (command_or_none, can_default_doctor). can_default_doctor is True only
-    when no subcommand was given and argv had no help, terminator, unknown, or
-    dangling option that argparse should handle unchanged.
-    """
+
+def _extract_leading_command_and_args(argv):
+    """Find the subcommand after leading global flags and return (command, sub_argv, can_default_doctor)."""
     i = 0
     can_default = True
     while i < len(argv):
         arg = argv[i]
         if arg == '--':
             if i + 1 < len(argv):
-                return argv[i + 1], False
-            return None, False
+                return argv[i + 1], argv[i + 2:], False
+            return None, [], False
         if arg in _GLOBAL_VALUE_FLAGS:
             if i + 1 >= len(argv):
-                return None, False
+                return None, [], False
             nxt = argv[i + 1]
             if nxt in ('-h', '--help', '--') or nxt.startswith('--'):
-                return None, False
+                return None, [], False
             i += 2
             continue
         if any(arg.startswith(flag + '=') for flag in _GLOBAL_VALUE_FLAGS):
@@ -2319,14 +2365,74 @@ def _scan_leading_argv(argv):
                 can_default = False
             i += 1
             continue
-        return arg, False
-    return None, can_default
+        return arg, argv[i + 1:], False
+    return None, [], can_default
+
+
+def _scan_leading_argv(argv):
+    """Scan leading global options before the subcommand (#955)."""
+    cmd, _, can_default = _extract_leading_command_and_args(argv)
+    return cmd, can_default
 
 
 def _extract_command(argv):
     """Extract the subcommand after leading global options, defaulting to 'doctor'."""
     command, _ = _scan_leading_argv(argv)
     return command if command is not None else 'doctor'
+
+
+def _replace_command_token(argv, old_cmd, new_cmd):
+    """Replace only the subcommand token itself, never option values."""
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == '--':
+            if i + 1 < len(argv) and argv[i + 1] == old_cmd:
+                return argv[:i + 1] + [new_cmd] + argv[i + 2:]
+            return argv
+        if arg in _GLOBAL_VALUE_FLAGS and i + 1 < len(argv):
+            i += 2
+            continue
+        if any(arg.startswith(flag + '=') for flag in _GLOBAL_VALUE_FLAGS):
+            i += 1
+            continue
+        if arg.startswith('-') and arg != '-':
+            i += 1
+            continue
+        if arg == old_cmd:
+            return argv[:i] + [new_cmd] + argv[i + 1:]
+        return argv
+    return argv
+
+
+def _strip_verbose_flags(argv):
+    """Remove --verbose / -v before `--` without touching option values."""
+    verbose = False
+    out = []
+    i = 0
+    after_double_dash = False
+    while i < len(argv):
+        arg = argv[i]
+        if after_double_dash:
+            out.append(arg)
+            i += 1
+            continue
+        if arg == '--':
+            after_double_dash = True
+            out.append(arg)
+            i += 1
+            continue
+        if arg in _VALUE_TAKING_OPTIONS and i + 1 < len(argv):
+            out.extend((arg, argv[i + 1]))
+            i += 2
+            continue
+        if arg in ('--verbose', '-v'):
+            verbose = True
+            i += 1
+            continue
+        out.append(arg)
+        i += 1
+    return out, verbose
 
 
 def _print_version(as_json):
@@ -2349,22 +2455,22 @@ def _print_version(as_json):
 def main(argv=None):
     import time as _time
     started = _time.perf_counter()
-    argv = list(sys.argv[1:] if argv is None else argv)
-    force_json = '--json' in argv or '--print-config' in argv
-    human = ('--human' in argv or sys.stdout.isatty()) and not force_json
-    argv = [arg for arg in argv if arg not in ('--human', '--json')]
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    argv, force_json, has_human = _strip_mode_flags(raw_argv)
+    human = (has_human or sys.stdout.isatty()) and not force_json
     if argv == ['--version']:
         return _print_version(force_json)
-    found_command, default_doctor = _scan_leading_argv(argv)
+    found_command, sub_argv, default_doctor = _extract_leading_command_and_args(argv)
+    if found_command is None and '--version' in argv and '--' not in argv:
+        return _print_version(force_json)
     if found_command in ('saglik', 'health'):
-        argv = ['doctor' if arg in ('saglik', 'health') else arg for arg in argv]
+        argv = _replace_command_token(argv, found_command, 'doctor')
         found_command = 'doctor'
     verbose = False
     if found_command in (None, 'doctor', 'sync', 'recover-views'):
-        if '--verbose' in argv or '-v' in argv:
-            verbose = True
-            argv = [arg for arg in argv if arg not in ('--verbose', '-v')]
-            found_command, default_doctor = _scan_leading_argv(argv)
+        argv, verbose = _strip_verbose_flags(argv)
+        if verbose:
+            found_command, sub_argv, default_doctor = _extract_leading_command_and_args(argv)
     command = found_command if found_command is not None else 'doctor'
     if command in _ALWAYS_JSON_COMMANDS:
         human = False  # These commands have a JSON contract, including on a terminal.
@@ -2391,7 +2497,7 @@ def main(argv=None):
             installed_version = None
         config_path = vault / '.beyin-runtime.json'
         if not config_path.is_file():
-            raise ValueError('Kurulum ayari eksik; resmi V3 installer ile bu vault kurulumunu tamamlayin.')
+            raise ValueError('Kurulum ayari eksik; kur.py ile bu vault kurulumunu tamamlayin.')
         try:
             config = read_runtime_pin(vault)
         except ValueError as exc:  # JSONDecodeError, UnicodeDecodeError or too large: name the file (#587)
@@ -2429,15 +2535,20 @@ def main(argv=None):
                       'mutlak bir yol degil; vault baska bir isletim sisteminden esitlenmis olabilir. Bu makinenin '
                       'varsayilan state klasoru kullaniliyor: ' + plain_text(state) + '. Kalici duzeltme: bu makinede '
                       'kur.py ile kur; hook komutlari da boylece bu makineye baglanir.', file=sys.stderr)
-        if argv and argv[0] in ('ara', 'search'):
+        if found_command in ('ara', 'search'):
             import beyin.search_cli as search_cli
-            return search_cli.run_search(vault, state, argv[1:], force_json=force_json, prog='beyin.py ' + argv[0])
-        if argv and argv[0] in ('bagla', 'ayir', 'durum', 'kapi'):
+            return search_cli.run_search(vault, state, sub_argv, force_json=force_json, prog='beyin.py ' + found_command)
+        if found_command in ('bagla', 'ayir', 'durum', 'kapi'):
             # Kapı: link a project folder from inside it; its own small CLI, no index or sync engine.
             import beyin.kapi as kapi
-            return kapi.main(argv, vault=vault, state=state, as_json=force_json)
-        if argv and argv[0] in ('update', 'rollback', 'recover'):
-            msg = 'Bu bağımsız yerel sürümde Avenox update/rollback/recover komutları devre dışıdır.'
+            return kapi.main([found_command] + sub_argv, vault=vault, state=state, as_json=force_json)
+        if found_command in ('update', 'rollback', 'recover'):
+            from beyin.formatters import detect_lang
+            msg = (
+                'Bu bağımsız yerel sürümde update/rollback/recover komutları devre dışıdır.'
+                if detect_lang() == 'tr'
+                else 'The update, rollback, and recover commands are disabled in this standalone local build.'
+            )
             if force_json:
                 print_error({'error': 'UnsupportedCommand', 'message': msg})
             else:

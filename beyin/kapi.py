@@ -168,7 +168,7 @@ def owner_guard(vault, state):
         other = _stored_vault(state, name)
         if _other_installed_vault(other, Path(_real(vault))):
             raise KapiError('other_vault', 'Bu durum klasörünün Kapı kaydı başka bir kasaya ait: ' + other +
-                            '. Kasayı kopyaladıysan kopyayı install_v3.py ile kendi durum klasörüyle kur.')
+                            '. Kasayı kopyaladıysan kopyayı kur.py ile kendi durum klasörüyle kur.')
 
 
 def _change_links(state, change, vault=None):
@@ -1014,7 +1014,7 @@ def main(argv, vault, state, as_json=False):
             result = uninstall(state, vault)
     except KapiError as exc:
         if as_json:
-            print(json.dumps({'error': exc.code, 'message': str(exc)}, ensure_ascii=True))
+            print(json.dumps({'error': exc.code, 'message': str(exc)}, ensure_ascii=True), file=sys.stderr)
         else:
             _print(str(exc), sys.stderr)
         return 1

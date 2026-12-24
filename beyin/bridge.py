@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
 """Explicitly scoped global lifecycle bridge with opt-in global hook management."""
-import sys
-from beyin.util import _SE_DACL_AUTO_INHERITED, _windows_security_descriptor, _windows_label, _windows_owner_name, _copy_windows_security_metadata, _check_windows_replacement_metadata
-from beyin.bridge_paths import _POWERSHELL_GUARD_RE, _PS_ESCAPE, _PS_QUOTES, _check_snapshot, _decoded_command, _global_json_snapshot, _global_json_stamp, _global_json_stat, _owner_binding, _powershell_literal, _powershell_unescape, _read_global_settings, _same_directory, _settings_snapshot, bridge_roots, global_hook_path, global_opencode_plugin_path, hook_arguments, origin, refused_root, repo_root, working_directory
-if __name__ == '__main__' and sys.path and not getattr(sys.flags, 'safe_path', False):
-    # Python put this script's folder first on sys.path. It sits in the vault, where a stray
-    # json.py or msvcrt.py must not replace the standard library: the import guard makes the
-    # folder serve only Beyin's own modules. The guard is read from this folder by path, so a
-    # copy elsewhere on sys.path cannot stand in for it. Guarded, the folder stays first and this
-    # vault's runtime wins over a Beyin copy on PYTHONPATH; without the guard it goes last.
-    def _guarded(folder):
-        guard = type(sys)('beyin_v3_import_guard')
-        guard.__file__ = __import__('os').path.join(folder, 'beyin_v3_import_guard.py')
-        with open(guard.__file__, 'rb') as source:  # no bytecode cache in the vault
-            exec(compile(source.read(), guard.__file__, 'exec', dont_inherit=True), guard.__dict__)
-        if guard.protect(folder) is not True:
-            return False
-        sys.modules['beyin_v3_import_guard'] = guard
-        return True
-    _folder = sys.path.pop(0)
-    try:
-        _first = _guarded(_folder)
-    except Exception:  # run alone, outside the installed folder, or a folder from before the guard
-        _first = False
-    if _first:
-        sys.path.insert(0, _folder)
-    else:
-        sys.path.append(_folder)
-    del _guarded, _folder, _first
 import argparse
 import base64
 import contextlib
@@ -42,6 +14,17 @@ import stat
 import subprocess
 import sys
 import time
+
+from beyin.util import _SE_DACL_AUTO_INHERITED, _windows_security_descriptor, _windows_label, _windows_owner_name, _copy_windows_security_metadata, _check_windows_replacement_metadata
+from beyin.bridge_paths import _POWERSHELL_GUARD_RE, _PS_ESCAPE, _PS_QUOTES, _check_snapshot, _decoded_command, _global_json_snapshot, _global_json_stamp, _global_json_stat, _owner_binding, _powershell_literal, _powershell_unescape, _read_global_settings, _same_directory, _settings_snapshot, bridge_roots, global_hook_path, global_opencode_plugin_path, hook_arguments, origin, refused_root, repo_root, working_directory
+
+
+def _bridge_shim_path():
+    """Return the installed beyin_v3_bridge.py shim path when running from .claude/scripts/beyin/."""
+    here = Path(__file__).resolve()
+    if here.parent.name == 'beyin' and (here.parents[1] / 'beyin_v3_bridge.py').is_file():
+        return (here.parents[1] / 'beyin_v3_bridge.py').resolve()
+    return here
 
 sys.dont_write_bytecode = True
 EVENTS = ('SessionStart', 'Stop', 'PreCompact', 'SessionEnd')
@@ -1010,7 +993,7 @@ def opencode_plugin_content():
 
 
 def opencode_settings_content(vault, state, roots, events, context_chars):
-    command = [str(Path(__file__).resolve()), '--vault', str(vault),
+    command = [str(_bridge_shim_path()), '--vault', str(vault),
                '--state', str(state), '--harness', 'opencode', '--context-chars', str(context_chars)]
     for root in roots:
         command.extend(['--project-root', str(root)])
@@ -1130,7 +1113,7 @@ def install_bridge(vault, state, harness, roots, events=None, context_chars=1500
 
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    bridge_script = Path(__file__).resolve()
+    bridge_script = _bridge_shim_path()
     command = [sys.executable, str(bridge_script), '--vault', str(vault),
                '--state', str(state), '--harness', harness, '--context-chars', str(context_chars)]
     for root in roots:
@@ -1420,7 +1403,7 @@ def _main(argv=None):
         # Pi passes its own roots per run; Kapı links are not served there in this release.
         if not (args.install or args.print_config) and args.harness != 'pi':
             # Source-checkout bridges continue to serve only their explicit roots.
-            if Path(__file__).resolve() == (vault / '.claude/scripts/beyin_v3_bridge.py').resolve():
+            if _bridge_shim_path() == (vault / '.claude/scripts/beyin_v3_bridge.py').resolve():
                 from beyin.kapi_links import read_links
                 links = read_links(state, vault, args.harness)
             if not roots and not links:
@@ -1439,7 +1422,7 @@ def _main(argv=None):
                                                                                 args.context_chars)},
                                  indent=2, ensure_ascii=False))
                 return 0
-            command = [sys.executable, str(Path(__file__).resolve()), '--vault', str(vault),
+            command = [sys.executable, str(_bridge_shim_path()), '--vault', str(vault),
                        '--state', str(state), '--harness', args.harness, '--context-chars', str(args.context_chars)]
             for root in roots:
                 command.extend(['--project-root', str(root)])

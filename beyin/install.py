@@ -29,31 +29,38 @@ from beyin import managed
 
 _ENTRY_SHIM = '''#!/usr/bin/env python3
 """Vault entry point for Vesper."""
-from pathlib import Path
+import os
 import sys
+
+if __name__ == "__main__" and sys.path and not getattr(sys.flags, "safe_path", False):
+    # Remove the vault root before importing any stdlib module so a stray json.py or pathlib.py
+    # in the notes folder can never shadow Python's standard library.
+    del sys.path[0]
 
 sys.dont_write_bytecode = True
 
 
 def _bootstrap():
-    vault = Path(__file__).resolve().parent
-    scripts = vault / ".claude" / "scripts"
-    folder = str(scripts)
-    guard_path = scripts / "beyin" / "import_guard.py"
+    vault_dir = os.path.dirname(os.path.realpath(__file__))
+    scripts_dir = os.path.join(vault_dir, ".claude", "scripts")
+    guard_path = os.path.join(scripts_dir, "beyin", "import_guard.py")
     try:
         guard = type(sys)("beyin.import_guard")
-        guard.__file__ = str(guard_path)
-        exec(compile(guard_path.read_bytes(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
-        if guard.protect(folder) is True:
+        guard.__file__ = guard_path
+        with open(guard_path, "rb") as source:
+            exec(compile(source.read(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
+        if guard.protect(scripts_dir) is True:
             sys.modules["beyin.import_guard"] = guard
-            if sys.path[:1] != [folder]:
-                sys.path.insert(0, folder)
-        elif folder not in sys.path:
-            sys.path.append(folder)
+            guard.protect(vault_dir)
+            if sys.path[:1] != [scripts_dir]:
+                sys.path.insert(0, scripts_dir)
+        elif scripts_dir not in sys.path:
+            sys.path.append(scripts_dir)
     except Exception:
-        if folder not in sys.path:
-            sys.path.append(folder)
-    return vault
+        if scripts_dir not in sys.path:
+            sys.path.append(scripts_dir)
+    from pathlib import Path
+    return Path(vault_dir)
 
 
 if __name__ == "__main__":
@@ -524,12 +531,21 @@ def import_bypasses(vault, names):
         except OSError:
             shadows.append(folder)
             continue
-        # Only Beyin's own modules are imported by name, from the scripts folder (the import guard).
-        by_name = [stem for stem in stems if stem == "beyin_v3" or stem.startswith("beyin_v3_")]
+        # Every module inside the `beyin` package, the `beyin` package itself, and legacy `beyin_v3*`
+        # runners are imported by name from the scripts folder, so a package folder or native
+        # extension of the same name would shadow the verified Python source.
+        if folder == "beyin" or folder.endswith("/beyin"):
+            by_name = sorted(stems)
+        else:
+            by_name = sorted({stem for stem in stems if stem == "beyin_v3" or stem.startswith("beyin_v3_")} |
+                             ({"beyin"} if any(n == folder + "/beyin/__init__.py" or n.startswith(folder + "/beyin/") for n in names) else set()))
         for entry_name, entry in sorted(entries.items()):
             if any((entry_name == stem and _folder_or_unknown(entry)) or
                    (entry_name.startswith(stem + ".") and entry_name.endswith((".so", ".pyd")))
                    for stem in by_name):
+                if entry_name == "beyin" and _folder_or_unknown(entry) and any(
+                        n.startswith(folder + "/beyin/") for n in names):
+                    continue
                 shadows.append(folder + "/" + entry_name)
         # Python opens <folder>/__pycache__/<stem>.<tag>.pyc by path. A file system that ignores
         # letter case (the macOS and Windows default) resolves that path to any spelling of either
@@ -1808,7 +1824,7 @@ On an empty local context search, use a configured note-language hint to retry w
                'hook_ownership':{key: entry['state'] for key, entry in ownership.items() if entry['state'] != 'on'}}
     with updater.locked(vault,state):
         if (state/'update-journal.json').exists():
-            raise ValueError('Pending installation; run installed beyin.py recover or rollback first')
+            raise ValueError('Pending installation; re-run kur.py with the same --vault and --state to finish it')
         # The plan was made before this lock was held. An update, rollback or other install that
         # held it meanwhile may have replaced what the plan read; a journal built on that would
         # stop part way and leave a mix of releases that recover cannot finish.

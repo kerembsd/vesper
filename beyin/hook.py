@@ -5,13 +5,13 @@ import sys
 
 if __name__ == "__main__" and sys.path and not getattr(sys.flags, "safe_path", False):
     def _guarded(folder):
-        guard = type(sys)("beyin_v3_import_guard")
-        guard.__file__ = os.path.join(folder, "beyin_v3_import_guard.py")
+        guard = type(sys)("beyin.import_guard")
+        guard.__file__ = os.path.join(folder, "beyin", "import_guard.py")
         with open(guard.__file__, "rb") as source:
             exec(compile(source.read(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
         if guard.protect(folder) is not True:
             return False
-        sys.modules["beyin_v3_import_guard"] = guard
+        sys.modules["beyin.import_guard"] = guard
         return True
     _folder = sys.path.pop(0)
     try:

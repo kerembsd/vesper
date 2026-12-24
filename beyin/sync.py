@@ -1718,6 +1718,8 @@ class SyncEngine:
             metadata, body = parse(raw.decode('utf-8'))
             if metadata.get('id') != id or type(metadata.get('revision')) is not int or metadata['revision'] > expected_revision:
                 raise RevisionConflict('source revision conflict')
+            if not changes:
+                return dict(record, unchanged=True, redacted=redacted)
             before = {field: metadata.get(field) for field in ('status', 'completion_contract', 'completion_criterion', 'evidence_refs')}
             # Evidence is judged when it is linked: every ref when this update closes a strict task
             # (or opts a closed one in), only added refs on a strict task that was already done.

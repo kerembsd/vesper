@@ -19,7 +19,7 @@ from beyin.compact import DATE as _WRITTEN_DATE_RE, MONTHS as _MONTH_NAMES, _fro
 from beyin.hygiene import companion_names, fold
 from beyin.projections import _hidden_ref_sources, _local_zone, _receipt_instant, _withheld_view_receipts, is_distilled_note, is_receipt_view_source
 from beyin.recap import plain_text, write_human_output
-from beyin.util import source_filter
+from beyin.source_filter import source_filter
 from beyin.triage import _threads_source, _unfenced_thread_lines
 
 # The core closed words less the cancellations: a cancelled task is closed, not completed.

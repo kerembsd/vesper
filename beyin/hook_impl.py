@@ -2,31 +2,6 @@
 """Project-local lifecycle adapter; persists metadata, never transcript text."""
 import sys
 from beyin.hook_common import ANTIGRAVITY_NORMAL_TERMINATIONS, ANTIGRAVITY_PATH_ARGS, ANTIGRAVITY_TRANSCRIPT_HEAD, ANTIGRAVITY_TRANSCRIPT_LIMIT, ANTIGRAVITY_WRITE_TOOLS, HARNESS_SYNTHETIC_PROMPT_PREFIXES, OPT_OUT_TAGS, SYNTHETIC_ORIGIN_KINDS, _LEADING_NOTE, _REMINDER_CLOSE, _VOICE_NOTE, _antigravity_nonhuman_start, _antigravity_nonhuman_turn, _antigravity_tail, _antigravity_transcript_steps, _get_session_receipt, _get_session_receipts, _is_link_or_reparse, _parse_antigravity_steps, _strip_voice_note, antigravity_abnormal_stop, antigravity_continued_stop, antigravity_session_marker, antigravity_tool_input, has_opt_out, prompt_text, reminder_opt_out
-if __name__ == "__main__" and sys.path and not getattr(sys.flags, "safe_path", False):
-    # Python put this script's folder first on sys.path. It sits in the vault, where a stray
-    # json.py or msvcrt.py must not replace the standard library: the import guard makes the
-    # folder serve only Beyin's own modules. The guard is read from this folder by path, so a
-    # copy elsewhere on sys.path cannot stand in for it. Guarded, the folder stays first and this
-    # vault's runtime wins over a Beyin copy on PYTHONPATH; without the guard it goes last.
-    def _guarded(folder):
-        guard = type(sys)("beyin_v3_import_guard")
-        guard.__file__ = __import__("os").path.join(folder, "beyin_v3_import_guard.py")
-        with open(guard.__file__, "rb") as source:  # no bytecode cache in the vault
-            exec(compile(source.read(), guard.__file__, "exec", dont_inherit=True), guard.__dict__)
-        if guard.protect(folder) is not True:
-            return False
-        sys.modules["beyin_v3_import_guard"] = guard
-        return True
-    _folder = sys.path.pop(0)
-    try:
-        _first = _guarded(_folder)
-    except Exception:  # run alone, outside the installed folder, or a folder from before the guard
-        _first = False
-    if _first:
-        sys.path.insert(0, _folder)
-    else:
-        sys.path.append(_folder)
-    del _guarded, _folder, _first
 import argparse
 from collections import namedtuple
 import errno
@@ -1772,6 +1747,9 @@ def main(*, grant_origin=None, gate=None):
             payload = early_payload
         else:
             payload = json.loads((sys.stdin.read(1_000_000) if raw_stdin is None else raw_stdin).lstrip("\ufeff").strip() or "{}")
+        if not isinstance(payload, dict):
+            print("{}")
+            return
         event = payload.get("hook_event_name", args.event)
         if args.harness == "hermes":
             # Hermes plugin hooks: pre_llm_call (first turn -> SessionStart, later ->

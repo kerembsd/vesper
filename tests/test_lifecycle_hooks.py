@@ -1,0 +1,280 @@
+"""Lifecycle, hooks, bridge/Kapı, and reconcile tests for Vesper."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+KUR = REPO_ROOT / "kur.py"
+
+
+def _clean_env(home: Path) -> dict[str, str]:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_"))
+    }
+    env["HOME"] = str(home)
+    env["XDG_STATE_HOME"] = str(home / ".local" / "state")
+    env["TMPDIR"] = str(home / "tmp")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["VESPER_LANG"] = "en"
+    env["NO_COLOR"] = "1"
+    return env
+
+
+def _run(cmd: list[str], *, cwd: Path, env: dict[str, str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd),
+        env=env,
+        input=stdin,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+
+class LifecycleHooksTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="vesper-test-lifecycle-"))
+        self.home = self.tmp / "home"
+        (self.home / "tmp").mkdir(parents=True)
+        (self.home / ".claude").mkdir(parents=True)
+        (self.home / ".codex").mkdir(parents=True)
+        (self.home / ".gemini" / "antigravity").mkdir(parents=True)
+        self.vault = self.tmp / "vault"
+        self.state = self.tmp / "state"
+        self.vault.mkdir()
+        self.env = _clean_env(self.home)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _install(self, vault: Path | None = None, state: Path | None = None, *extra: str) -> subprocess.CompletedProcess[str]:
+        v = vault or self.vault
+        s = state or self.state
+        return _run([sys.executable, "-B", str(KUR), "--vault", str(v), "--state", str(s), *extra], cwd=REPO_ROOT, env=self.env)
+
+    def _vault_pyc_files(self, vault: Path) -> list[Path]:
+        return [p for p in vault.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"]
+
+    def test_kur_plan_install_reinstall_uninstall_and_zero_pyc(self) -> None:
+        # --plan writes nothing
+        plan = self._install(self.vault, self.state, "--plan")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        data = json.loads(plan.stdout)
+        self.assertEqual(data["status"], "plan")
+        self.assertEqual(list(self.vault.iterdir()), [])
+        self.assertFalse(self.state.exists())
+
+        # --plan + --uninstall must be mutually exclusive
+        conflict = self._install(self.vault, self.state, "--plan", "--uninstall")
+        self.assertEqual(conflict.returncode, 2)
+
+        # state inside vault returns clean JSON error (no traceback)
+        bad = self._install(self.vault, self.vault / "inside-state")
+        self.assertEqual(bad.returncode, 1)
+        self.assertNotIn("Traceback", bad.stderr)
+        err = json.loads(bad.stderr)
+        self.assertEqual(err["error"], "ValueError")
+
+        # preserve user files & custom hooks
+        (self.vault / "Personal.md").write_text("# Personal\n\nKeep me.\n", encoding="utf-8")
+        (self.vault / "AGENTS.md").write_text("# Custom AGENTS\n\nUser note.\n", encoding="utf-8")
+        (self.vault / ".claude").mkdir(parents=True)
+        user_settings = {
+            "permissions": {"allow": ["Read"]},
+            "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo user-stop"}]}]},
+        }
+        (self.vault / ".claude" / "settings.local.json").write_text(json.dumps(user_settings), encoding="utf-8")
+
+        inst = self._install()
+        self.assertEqual(inst.returncode, 0, inst.stderr)
+        self.assertEqual(json.loads(inst.stdout)["status"], "installed")
+
+        # idempotent reinstall
+        reinst = self._install()
+        self.assertEqual(reinst.returncode, 0, reinst.stderr)
+        self.assertEqual(json.loads(reinst.stdout)["status"], "installed")
+
+        # sync populates <state>/pycache, never vault
+        sync = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        self.assertEqual(sync.returncode, 0, sync.stderr)
+        self.assertEqual(self._vault_pyc_files(self.vault), [])
+        self.assertTrue((self.state / "pycache").is_dir())
+        self.assertGreater(len(list((self.state / "pycache").rglob("*.pyc"))), 0)
+
+        # uninstall preserves user content and custom hooks
+        uninst = self._install(self.vault, self.state, "--uninstall")
+        self.assertEqual(uninst.returncode, 0, uninst.stderr)
+        self.assertEqual(json.loads(uninst.stdout)["status"], "uninstalled")
+        self.assertEqual((self.vault / "Personal.md").read_text(encoding="utf-8"), "# Personal\n\nKeep me.\n")
+        self.assertIn("User note.", (self.vault / "AGENTS.md").read_text(encoding="utf-8"))
+        restored_settings = json.loads((self.vault / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+        self.assertEqual(restored_settings, user_settings)
+
+    def test_hooks_all_three_clients_and_malformed_json(self) -> None:
+        self.assertEqual(self._install().returncode, 0)
+        (self.vault / "knowledge").mkdir(parents=True, exist_ok=True)
+        (self.vault / "knowledge" / "atlas.md").write_text(
+            "---\ntitle: Atlas Architecture\nvisibility: internal\n---\n# Atlas\n\nAtlas cache uses sqlite.\n",
+            encoding="utf-8",
+        )
+        sync = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        self.assertEqual(sync.returncode, 0, sync.stderr)
+
+        hook = self.vault / ".claude" / "scripts" / "beyin_v3_hook.py"
+        cases = [
+            ("claude", None, {"hook_event_name": "SessionStart", "session_id": "c1", "source": "startup"}),
+            ("claude", None, {"hook_event_name": "UserPromptSubmit", "session_id": "c1", "prompt": "atlas cache"}),
+            ("claude", None, {"hook_event_name": "Stop", "session_id": "c1"}),
+            ("codex", None, {"hook_event_name": "SessionStart", "session_id": "x1", "source": "startup"}),
+            ("codex", None, {"hook_event_name": "UserPromptSubmit", "session_id": "x1", "prompt": "atlas cache"}),
+            ("codex", None, {"hook_event_name": "Stop", "session_id": "x1"}),
+            ("antigravity", "SessionStart", {"conversationId": "a1"}),
+            ("antigravity", "PreInvocation", {"conversationId": "a1", "invocationNum": 0, "lastUserInput": "atlas cache"}),
+            ("antigravity", "Stop", {"conversationId": "a1", "fullyIdle": True, "terminationReason": "end_turn"}),
+        ]
+        for harness, event, payload in cases:
+            cmd = [sys.executable, "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", harness]
+            if event:
+                cmd.extend(["--event", event])
+            res = _run(cmd, cwd=self.vault, env=self.env, stdin=json.dumps(payload))
+            self.assertEqual(res.returncode, 0, f"{harness}/{event}: {res.stderr}")
+            json.loads(res.stdout)
+
+        # Non-dict JSON payloads must not record AttributeError in hook-error.json
+        for bad_json in ("[1, 2, 3]", "null", "42", '"hello"'):
+            res = _run(
+                [sys.executable, "-B", str(hook), "--vault", str(self.vault), "--state", str(self.state), "--harness", "claude"],
+                cwd=self.vault,
+                env=self.env,
+                stdin=bad_json,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "{}")
+        self.assertFalse((self.state / "hook-error.json").exists())
+        self.assertEqual(self._vault_pyc_files(self.vault), [])
+
+    def test_kapi_bridge_uses_shim_path_and_serves_linked_repo(self) -> None:
+        self.assertEqual(self._install().returncode, 0)
+        ext_repo = self.tmp / "ext-repo"
+        ext_repo.mkdir()
+        _run(["git", "init", "-q"], cwd=ext_repo, env=self.env)
+
+        # kapi kur writes beyin_v3_bridge.py (not beyin/bridge.py)
+        kur = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "kur", "--json"], cwd=self.vault, env=self.env)
+        self.assertEqual(kur.returncode, 0, kur.stderr)
+        for cfg_path in (
+            self.home / ".claude" / "settings.json",
+            self.home / ".codex" / "hooks.json",
+            self.home / ".gemini" / "config" / "hooks.json",
+        ):
+            self.assertTrue(cfg_path.is_file(), f"missing {cfg_path}")
+            text = cfg_path.read_text(encoding="utf-8")
+            self.assertIn("beyin_v3_bridge.py", text)
+            self.assertNotIn("beyin/bridge.py", text)
+
+        # durum recognizes all 3 installed clients
+        durum = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "durum", "--json"], cwd=self.vault, env=self.env)
+        self.assertEqual(durum.returncode, 0, durum.stderr)
+        ddata = json.loads(durum.stdout)
+        mine = sorted(name for name, st in ddata.get("clients", {}).items() if st == "mine")
+        self.assertEqual(mine, ["antigravity", "claude", "codex"])
+
+        # Invoke installed Claude global hook command from inside ext_repo
+        settings = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        cmd_str = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        hook_res = subprocess.run(
+            ["sh", "-c", cmd_str],
+            cwd=str(ext_repo),
+            env=self.env,
+            input=json.dumps({"hook_event_name": "SessionStart", "session_id": "br1", "cwd": str(ext_repo)}),
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(hook_res.returncode, 0, hook_res.stderr)
+        json.loads(hook_res.stdout)
+
+        # Link external repo through kapi.link with explicit test confirmation, confirm bridge serves it
+        sys.path.insert(0, str(REPO_ROOT))
+        from beyin import kapi
+        linked = kapi.link(self.vault, self.state, ext_repo, "ExtApp", confirm=lambda *a, **kw: "yes")
+        self.assertEqual(linked["status"], "linked")
+
+        bridge_shim = self.vault / ".claude" / "scripts" / "beyin_v3_bridge.py"
+        br_res = _run(
+            [
+                sys.executable, "-B", str(bridge_shim),
+                "--vault", str(self.vault),
+                "--state", str(self.state),
+                "--harness", "claude",
+            ],
+            cwd=ext_repo,
+            env=self.env,
+            stdin=json.dumps({"hook_event_name": "SessionStart", "session_id": "br2", "cwd": str(ext_repo), "source": "startup"}),
+        )
+        self.assertEqual(br_res.returncode, 0, br_res.stderr)
+        br_out = json.loads(br_res.stdout)
+        self.assertTrue(br_out, "expected bridge to recognize Kapı link and respond")
+
+        # kapi kaldir removes Vesper hook entries from all 3 global configs
+        rem = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "kapi", "kaldir", "--json"], cwd=self.vault, env=self.env)
+        self.assertEqual(rem.returncode, 0, rem.stderr)
+        self.assertEqual(sorted(json.loads(rem.stdout).get("hooks", [])), ["antigravity", "claude", "codex"])
+        for cfg_path in (
+            self.home / ".claude" / "settings.json",
+            self.home / ".codex" / "hooks.json",
+            self.home / ".gemini" / "config" / "hooks.json",
+        ):
+            if cfg_path.exists():
+                self.assertNotIn("beyin_v3_bridge.py", cfg_path.read_text(encoding="utf-8"), str(cfg_path))
+
+    def test_kapi_json_error_goes_to_stderr(self) -> None:
+        self.assertEqual(self._install().returncode, 0)
+        res = _run([sys.executable, "-B", str(self.vault / "beyin.py"), "--json", "bagla"], cwd=self.vault, env=self.env)
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stdout.strip(), "")
+        err = json.loads(res.stderr)
+        self.assertEqual(err["error"], "refused")
+
+    def test_moved_vault_reconcile_and_rebind(self) -> None:
+        self.assertEqual(self._install().returncode, 0)
+        _run([sys.executable, "-B", str(self.vault / "beyin.py"), "sync"], cwd=self.vault, env=self.env)
+        moved = self.tmp / "vault-moved"
+        shutil.move(str(self.vault), str(moved))
+
+        rebind = self._install(moved, self.state, "--rebind-state")
+        self.assertEqual(rebind.returncode, 0, rebind.stderr)
+        reconcile = _run(
+            [
+                sys.executable, "-B", str(REPO_ROOT / "beyin" / "install.py"),
+                "--vault", str(moved), "--state", str(self.state), "--reconcile-hooks",
+            ],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertEqual(reconcile.returncode, 0, reconcile.stderr)
+        # Verify idempotent second run
+        second = _run(
+            [
+                sys.executable, "-B", str(REPO_ROOT / "beyin" / "install.py"),
+                "--vault", str(moved), "--state", str(self.state), "--reconcile-hooks",
+            ],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(json.loads(second.stdout)["reconciled_count"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
