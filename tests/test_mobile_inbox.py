@@ -457,16 +457,12 @@ class MobileInboxTest(unittest.TestCase):
         self.assertFalse((self.vault / "notes" / "personal").exists())
 
     def test_11_parallel_execution_busy_lock(self) -> None:
-        self._enable()
-        import fcntl
+        from vesper import mobile_inbox
 
-        lock_path = self.state / "mobile_inbox" / "run.lock"
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open("a+b") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self._enable()
+        with mobile_inbox._run_lock(self.state):
             res = self._run_inbox()
             self.assertEqual(res["status"], "busy", res)
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def test_12_failed_write_stays_pending_and_retries(self) -> None:
         from vesper import mobile_inbox
