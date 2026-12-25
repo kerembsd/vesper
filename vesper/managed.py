@@ -231,7 +231,7 @@ def changed_files(vault, files, excluded):
             # links on their own baseline and never follow an external target.
             parts = Path(name).parts
             if (len(parts) == 4 and parts[0] == ".claude"
-                    and parts[1] == "skills" and parts[3] == "SKILL.md"):
+                    and parts[1] == "skills" and parts[3] in ("SKILL.md", "reference.md")):
                 canonical = "/".join((".agents", *parts[1:]))
                 mirror = vault / name
                 if (canonical in files and mirror.parent.is_symlink()

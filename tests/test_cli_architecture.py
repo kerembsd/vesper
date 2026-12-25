@@ -293,6 +293,42 @@ class CliArchitectureTest(unittest.TestCase):
         self.assertLess(len(sliced_audit), len(audit_skill))
         self.assertIn("---", sliced_audit)
 
+    def test_vesper_skill_reference_install_exclude_and_uninstall(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT))
+        import json
+        from vesper import install as installer
+
+        tmp = Path(tempfile.mkdtemp(prefix="vesper-skill-ref-"))
+        try:
+            vault = tmp / "vault"
+            state = tmp / "state"
+            vault.mkdir()
+            state.mkdir()
+
+            installer.install(vault, state, version="1.0.0")
+            for root in (".agents", ".claude"):
+                self.assertTrue((vault / root / "skills" / "vesper" / "SKILL.md").is_file())
+                self.assertTrue((vault / root / "skills" / "vesper" / "reference.md").is_file())
+                self.assertEqual(
+                    (vault / root / "skills" / "vesper" / "reference.md").read_bytes(),
+                    (REPO_ROOT / "skills" / "vesper-reference.md").read_bytes(),
+                )
+
+            installer.install(vault, state, uninstall=True)
+            for root in (".agents", ".claude"):
+                self.assertFalse((vault / root / "skills" / "vesper" / "SKILL.md").exists())
+                self.assertFalse((vault / root / "skills" / "vesper" / "reference.md").exists())
+
+            (vault / ".vesper-exclusions.json").write_text(
+                json.dumps({"excluded_components": ["skills/vesper"]}), encoding="utf-8"
+            )
+            installer.install(vault, state, version="1.0.0")
+            for root in (".agents", ".claude"):
+                self.assertFalse((vault / root / "skills" / "vesper" / "SKILL.md").exists())
+                self.assertFalse((vault / root / "skills" / "vesper" / "reference.md").exists())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_vesper_marker_renames_and_english_notices(self) -> None:
         sys.path.insert(0, str(REPO_ROOT))
         import importlib.util

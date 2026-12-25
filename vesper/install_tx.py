@@ -18,11 +18,12 @@ import tempfile
 import time
 
 MANAGED_SKILL_PATHS = frozenset(
-    root + '/skills/' + name + '/SKILL.md'
+    root + '/skills/' + name + '/' + filename
     for root in ('.agents', '.claude')
     for name in ('vesper', 'vesper-doctor', 'vesper-audit', 'vesper-import')
+    for filename in (('SKILL.md', 'reference.md') if name == 'vesper' else ('SKILL.md',))
 )
-SKILL_FILE = re.compile(r'(?:\.agents|\.claude)/skills/[^/]+/SKILL\.md')
+SKILL_FILE = re.compile(r'(?:\.agents|\.claude)/skills/[^/]+/(?:SKILL|reference)\.md')
 INSTALL_TEMP = re.compile(r'\.vesper-install-[a-z0-9_]{8}')
 
 
@@ -217,10 +218,10 @@ def _unlink_skill_mirrors(vault, journal):
     for name in journal.get('skill_mirrors', []):
         parts = PurePosixPath(name).parts
         if (len(parts) not in (3, 4) or parts[0] != '.claude'
-                or parts[1] != 'skills' or (len(parts) == 4 and parts[3] != 'SKILL.md')):
+                or parts[1] != 'skills' or (len(parts) == 4 and parts[3] not in ('SKILL.md', 'reference.md'))):
             raise ValueError('invalid uninstall skill mirror')
         expected = PurePosixPath('.agents', 'skills', parts[2])
-        canonical = (expected / 'SKILL.md').as_posix()
+        canonical = (expected / (parts[3] if len(parts) == 4 else 'SKILL.md')).as_posix()
         if canonical not in managed or canonical not in MANAGED_SKILL_PATHS:
             raise ValueError('unrecognized uninstall skill mirror')
         link = vault.joinpath(*parts)
