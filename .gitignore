@@ -17,5 +17,3 @@ venv/
 # Local runtime & build artifacts
 .vesper-note-write/
 release/
-tmp-brief/
-/.agent-work/

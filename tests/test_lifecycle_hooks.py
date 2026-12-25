@@ -204,7 +204,7 @@ class LifecycleHooksTest(unittest.TestCase):
         self.assertFalse((self.state / "hook-error.json").exists())
         self.assertEqual(self._vault_pyc_files(self.vault), [])
 
-    def test_gate_bridge_english_and_turkish_aliases(self) -> None:
+    def test_gate_bridge_lifecycle(self) -> None:
         self.assertEqual(self._install().returncode, 0)
         ext_repo = self.tmp / "ext-repo"
         ext_repo.mkdir()
