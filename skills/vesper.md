@@ -52,6 +52,7 @@ Preserve user folders and existing files. Never edit existing human notes (`Sess
 - **New note:** `python3 vesper.py note-create --file NOTE_JSON` (`{"source":"knowledge/topic.md","text":"body only","metadata":{"kind":"fact","project":"p","visibility":"internal"}}`).
 - **New task:** `python3 vesper.py task-create --file TASK_JSON` (`text` is body only; all metadata inside `metadata`: `id`, `title`, `kind:"task"`, `revision:1`, `status`, `owner`, `visibility`, `project`).
 - **Update task:** `python3 vesper.py task-update --file PATCH_JSON` (`{"id":"...","expected_revision":1,"changes":{"status":"done"}}`). On conflict, re-read and retry; never guess revisions.
+- **Timestamps:** Vesper runtime automatically owns `created_at` and `updated_at` in UTC ISO 8601. Never set, modify, or delete them directly; use `due_at` or separate fields for real event dates.
 - **Sync:** run `python3 vesper.py sync` after writes made outside `note-edit`.
 
 ## Session receipts and learnings

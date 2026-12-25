@@ -440,6 +440,11 @@ class SyncEngine:
         'due_at', 'source', 'source_sha256', 'completion_contract', 'evidence_refs',
         'supersedes', 'remote_allowed', 'sensitivity', 'trust', 'generated', 'workspace_readers',
     })
+    _REJECT_SECRET_META_KEYS = frozenset({
+        'id', 'project', 'project_id', 'owner', 'workspace_readers', 'supersedes',
+        'visibility', 'kind', 'status', 'evidence_refs', 'source',
+        'remote_allowed', 'sensitivity', 'trust',
+    })
 
     def _protect_metadata(self, metadata):
         if not self._screens() or not metadata:
@@ -460,9 +465,15 @@ class SyncEngine:
             nonlocal total_redacted
             result = {}
             for k, v in obj.items():
+                if redact_secrets(str(k), self.state, preserve_status=True)[1] > 0:
+                    raise ValueError('secret_filter rejected secret in metadata key name')
+                reject_val = is_root and k in self._REJECT_SECRET_META_KEYS
                 use_key_ctx = not (is_root and k in self._STRUCTURAL_META_KEYS)
                 if isinstance(v, str):
-                    result[k], count = _redact_scalar(v, k, key_context=use_key_ctx)
+                    redacted_val, count = _redact_scalar(v, k, key_context=use_key_ctx)
+                    if reject_val and count > 0:
+                        raise ValueError(f'secret_filter rejected secret in {k!r} metadata field')
+                    result[k] = redacted_val
                     total_redacted += count
                 elif isinstance(v, dict):
                     result[k] = _walk(v, is_root=False)
@@ -473,6 +484,8 @@ class SyncEngine:
                         for item in items:
                             if isinstance(item, str):
                                 item_redacted, count = _redact_scalar(item, key, key_context=use_key_ctx)
+                                if reject_val and count > 0:
+                                    raise ValueError(f'secret_filter rejected secret in {key!r} metadata field')
                                 new_list.append(item_redacted)
                                 total_redacted += count
                             elif isinstance(item, dict):
@@ -506,6 +519,30 @@ class SyncEngine:
             node[path[-1]] = text
 
         return self._refuse_or(metadata, protected, total_redacted)
+
+    def _validate_candidate_markdown(self, source, text, raw_bytes):
+        """Validate candidate Markdown content against index/schema rules before writing to disk."""
+        if _has_conflict_markers(text):
+            raise ValueError('unresolved git conflict markers; resolve the merge before writing')
+        try:
+            cand_meta, cand_body, _pw, _ = _parse_frontmatter(text)
+            _check_record_depth(cand_meta, 'frontmatter')
+        except RecursionError:
+            raise ValueError(FRONTMATTER_TOO_DEEP) from None
+        if cand_meta.get('kind') == 'task' and cand_body.lstrip().startswith('---'):
+            raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
+        if cand_meta.get('kind') == 'receipt' or cand_meta.get('generated') is True:
+            return None
+        cand_record = dict(cand_meta, source=source, text=cand_body)
+        cand_record.setdefault('id', 'md-' + _hash(source)[:24])
+        cand_record.setdefault('kind', 'note')
+        cand_record = self.store._validate(cand_record, _raw_bytes=raw_bytes)
+        try:
+            _json(cand_record).encode('utf-8')
+        except UnicodeEncodeError:
+            raise ValueError('frontmatter holds a lone surrogate escape (such as \\ud800); '
+                             'write the intended character instead') from None
+        return cand_record
 
     def _assert_unique_record_id(self, record_id, *, exclude_source=None):
         """Reject record_id if another indexed or unindexed vault source already uses it."""
@@ -1781,7 +1818,9 @@ class SyncEngine:
         return entry
 
     def update_task(self, id, expected_revision, changes):
-        allowed = {'title', 'status', 'project', 'visibility', 'facts', 'next_action', 'owner', 'priority', 'due_at', 'updated_at', 'supersedes', 'completion_contract', 'completion_criterion', 'evidence_refs'}
+        from vesper import frontmatter as _fm
+        _fm.reject_model_timestamps(changes)
+        allowed = {'title', 'status', 'project', 'visibility', 'facts', 'next_action', 'owner', 'priority', 'due_at', 'supersedes', 'completion_contract', 'completion_criterion', 'evidence_refs'}
         if not isinstance(changes, dict) or set(changes) - allowed:
             raise ValueError('unsupported task metadata changes')
         if 'status' in changes and changes['status'] not in TASK_STATUSES:
@@ -1811,7 +1850,7 @@ class SyncEngine:
             metadata, body = parse(raw.decode('utf-8'))
             if metadata.get('id') != id or type(metadata.get('revision')) is not int or metadata['revision'] > expected_revision:
                 raise RevisionConflict('source revision conflict')
-            if not changes:
+            if not changes or all(k in metadata and metadata[k] == v for k, v in changes.items()):
                 return dict(record, unchanged=True, redacted=redacted)
             before = {field: metadata.get(field) for field in ('status', 'completion_contract', 'completion_criterion', 'evidence_refs')}
             # Evidence is judged when it is linked: every ref when this update closes a strict task
@@ -1821,8 +1860,7 @@ class SyncEngine:
             if before['status'] == 'done' and before['completion_contract'] == 'strict':
                 linked = self._ref_identities(before['evidence_refs']) if 'evidence_refs' in changes else None
             metadata.update(changes)
-            if 'updated_at' not in changes:
-                metadata['updated_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            metadata['updated_at'] = _fm.utc_now_iso()
             metadata['revision'] = expected_revision + 1
             # The criterion is judged as it stood before completion, so neither it nor the
             # opt-in can arrive with the closing update. Compared exactly, as stored.
@@ -2049,12 +2087,15 @@ class SyncEngine:
         refs = note_evidence_refs(self, metadata.pop('evidence_refs', evidence_refs), existing=False)
         if refs:
             metadata['evidence_refs'] = refs
+        from vesper import frontmatter as _fm
+        _fm.reject_model_timestamps(metadata, allow_empty=True)
         for field in ('project', 'kind', 'status', 'updated_at', 'created_at', 'due_at'):
             val = metadata.get(field)
             if val is None or (isinstance(val, str) and not val.strip()):
                 metadata.pop(field, None)
             elif field in metadata and not isinstance(val, str):
                 raise ValueError(field + ' must be a string')
+        _check_task_dates(metadata)
         if 'id' in metadata and (not isinstance(metadata['id'], str) or not metadata['id'].strip()):
             raise ValueError('record id must be nonempty text')
         if 'facts' in metadata and not isinstance(metadata['facts'], dict):
@@ -2083,18 +2124,18 @@ class SyncEngine:
         from vesper.notes import _idempotency_path, _journal_idempotency, _replay_idempotency, _request_digest, _seal_idempotency
         fingerprint = _request_digest({'operation': 'note-create', 'source': source,
                                        'text': text, 'metadata': metadata})
-        now_ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        if 'created_at' not in metadata:
-            metadata['created_at'] = now_ts
-        if 'updated_at' not in metadata:
-            metadata['updated_at'] = metadata['created_at']
+        now_ts = _fm.utc_now_iso()
+        metadata['created_at'] = now_ts
+        metadata['updated_at'] = now_ts
         text, redacted = self._protect(text)
         metadata, meta_redacted = self._protect_metadata(metadata)
         redacted += meta_redacted
         intended = render(metadata, text+'\n')
         # Scan measures the final bytes, including frontmatter, redaction and
         # the terminating newline. Refuse before creating an idempotency record.
-        _check_source_size(len(intended.encode('utf-8')))
+        intended_bytes = intended.encode('utf-8')
+        _check_source_size(len(intended_bytes))
+        self._validate_candidate_markdown(source, intended, intended_bytes)
         # All participating note writers share this vault-local lock, even when
         # clients use different state roots. Acquire it before the DB transaction.
         with note_locked(self) as folder:
@@ -2155,15 +2196,15 @@ class SyncEngine:
             raise ValueError('text must be body only; put frontmatter fields in metadata')
         _refuse_configuration_source(source)
         self._refuse_excluded(source)
-        allowed = {'id', 'title', 'kind', 'revision', 'status', 'owner', 'project', 'project_id', 'visibility', 'facts', 'next_action', 'priority', 'due_at', 'updated_at', 'created_at', 'completion_contract', 'completion_criterion', 'evidence_refs'}
+        from vesper import frontmatter as _fm
+        _fm.reject_model_timestamps(metadata)
+        allowed = {'id', 'title', 'kind', 'revision', 'status', 'owner', 'project', 'project_id', 'visibility', 'facts', 'next_action', 'priority', 'due_at', 'completion_contract', 'completion_criterion', 'evidence_refs'}
         if set(metadata) - allowed:
             raise ValueError('unsupported task metadata')
         metadata = dict(metadata)
-        now_date = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        if 'updated_at' not in metadata:
-            metadata['updated_at'] = now_date
-        if 'created_at' not in metadata:
-            metadata['created_at'] = metadata['updated_at']
+        now_date = _fm.utc_now_iso()
+        metadata['updated_at'] = now_date
+        metadata['created_at'] = now_date
         text, redacted = self._protect(text)
         if not isinstance(metadata.get('id'), str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}', metadata['id']):
             raise ValueError('stable task id required')

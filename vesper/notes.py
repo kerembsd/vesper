@@ -224,10 +224,23 @@ def read(engine, source):
             'sha256': _hash(raw) if raw is not None else None, 'content': text}
 
 
-def apply(engine, request, *, finalize=None):
+_COMPANION_FILES = frozenset({
+    'memory/Core.md',
+    'memory/Rules.md',
+    'memory/Session.md',
+    'memory/Threads.md',
+    'memory/Journal.md',
+})
+
+
+def _is_companion_markdown(source):
+    return source in _COMPANION_FILES or Path(source).name == 'Rules.md'
+
+
+def apply(engine, request, *, finalize=None, preserve_timestamps=False):
     committed = {}
     try:
-        return _apply(engine, request, committed, finalize)
+        return _apply(engine, request, committed, finalize, preserve_timestamps=preserve_timestamps)
     except Exception as exc:
         # Includes cleanup, path checks, directory fsync, sync, DB readback,
         # diagnostics and lock release. Every exception after replace is explicit.
@@ -724,7 +737,7 @@ def _rule_budget_warning(engine, source, text):
     }
 
 
-def _apply(engine, request, committed, finalize=None):
+def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=False):
     from vesper.util import _hash
     from vesper.note_metadata import staged_note
     if not isinstance(request, dict):
@@ -842,30 +855,46 @@ def _apply(engine, request, committed, finalize=None):
         # reject a secret-bearing result instead of silently rewriting its anchors.
         if engine._protect(text)[1]:
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
-        # Validate frontmatter, schema, surrogates, and ID uniqueness before writing to disk.
+        # Validate dates, frontmatter, schema, surrogates, and ID uniqueness before writing to disk.
         if not _index_excluded(engine, source):
-            from vesper.util import _has_conflict_markers
-            from vesper.frontmatter import FRONTMATTER_TOO_DEEP, _parse_frontmatter
-            from vesper.core_text import _check_record_depth, _json
-            if _has_conflict_markers(text):
-                raise ValueError('unresolved git conflict markers; resolve the merge before note-edit')
-            try:
-                cand_meta, cand_body, _pw, _ = _parse_frontmatter(text)
-                _check_record_depth(cand_meta, 'frontmatter')
-            except RecursionError:
-                raise ValueError(FRONTMATTER_TOO_DEEP) from None
-            if cand_meta.get('kind') == 'task' and cand_body.lstrip().startswith('---'):
-                raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
-            if cand_meta.get('kind') != 'receipt' and cand_meta.get('generated') is not True:
-                cand_record = dict(cand_meta, source=source, text=cand_body)
-                cand_record.setdefault('id', 'md-' + _hash(source)[:24])
-                cand_record.setdefault('kind', 'note')
-                cand_record = engine.store._validate(cand_record, _raw_bytes=updated)
+            from datetime import datetime as _dt
+            from vesper import frontmatter as _fm
+            from vesper.core_text import REJECTED_AT
+
+            def _check_due_date(fields):
+                if 'due_at' not in fields or fields['due_at'] is None:
+                    return
+                value = fields['due_at']
                 try:
-                    _json(cand_record).encode('utf-8')
-                except UnicodeEncodeError:
-                    raise ValueError('frontmatter holds a lone surrogate escape (such as \\ud800); '
-                                     'write the intended character instead') from None
+                    if not isinstance(value, str) or not REJECTED_AT.fullmatch(value):
+                        raise ValueError('due_at')
+                    _dt.fromisoformat(value)
+                except ValueError as exc:
+                    raise ValueError('due_at must be an ISO date or timestamp') from exc
+
+            old_meta = {}
+            if raw is not None:
+                try:
+                    old_meta, _, _, _ = _fm._parse_frontmatter(original)
+                except (ValueError, RecursionError):
+                    old_meta = {}
+            cand_meta_preview, _, _, _ = _fm._parse_frontmatter(text)
+            if not preserve_timestamps and cand_meta_preview.get('kind') != 'receipt' and cand_meta_preview.get('generated') is not True:
+                has_any_fm = text.lstrip('\ufeff').startswith('---') or (raw is not None and original.lstrip('\ufeff').startswith('---'))
+                skip_stamp = _is_companion_markdown(source) and not has_any_fm
+                if raw is None:
+                    _fm.reject_model_timestamps(cand_meta_preview)
+                    _check_due_date(cand_meta_preview)
+                else:
+                    _fm.assert_timestamps_unchanged(old_meta, cand_meta_preview)
+                    if 'due_at' in cand_meta_preview and cand_meta_preview['due_at'] != old_meta.get('due_at'):
+                        _check_due_date(cand_meta_preview)
+                if not skip_stamp:
+                    text = _fm.stamp_markdown_timestamps(text, is_new=(raw is None))
+                    updated = text.encode('utf-8')
+                    _check_source_size(len(updated))
+            cand_record = engine._validate_candidate_markdown(source, text, updated)
+            if cand_record is not None:
                 engine._assert_unique_record_id(cand_record['id'], exclude_source=source)
         path.parent.mkdir(parents=True, exist_ok=True)
         path = source_path(engine, source)

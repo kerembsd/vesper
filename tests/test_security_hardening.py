@@ -554,6 +554,111 @@ class SecurityHardeningTest(unittest.TestCase):
         decoded = "\n".join(base64.b64decode(m).decode("utf-16-le") for m in re.findall(r"-EncodedCommand\s+([A-Za-z0-9+/=]+)", raw))
         self.assertIn("vesper_bridge.py", decoded)
 
+    def test_17_note_create_and_note_edit_reject_bad_dates_and_stamp_timestamps(self) -> None:
+        import re
+        from vesper.sync import SyncEngine
+        from vesper.notes import apply as edit_note
+
+        ts_re = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        engine = SyncEngine(self.vault, self.state)
+
+        # note_create rejects bad-date before writing
+        bad_note = self.vault / "knowledge/bad-date.md"
+        with self.assertRaises(ValueError):
+            engine.note_create("knowledge/bad-date.md", "Body.", {"id": "bd-1", "updated_at": "bad-date"})
+        self.assertFalse(bad_note.exists())
+
+        # note-edit creating a new frontmatter note stamps created_at and updated_at
+        edit_note(engine, {
+            "source": "knowledge/fm-new.md",
+            "expected_sha256": None,
+            "content": '---\n{"id": "fm-new-1", "title": "FM New"}\n---\nHello.\n',
+        })
+        with engine.store._connect() as db:
+            fm_rec = json.loads(db.execute("SELECT payload FROM records WHERE id='fm-new-1'").fetchone()[0])
+        self.assertRegex(fm_rec["created_at"], ts_re)
+        self.assertRegex(fm_rec["updated_at"], ts_re)
+
+        # note-edit creating a plain markdown note without frontmatter stamps created_at and updated_at
+        edit_note(engine, {
+            "source": "knowledge/plain.md",
+            "expected_sha256": None,
+            "content": "# Plain note\n\nNo frontmatter here.\n",
+        })
+        plain_text = (self.vault / "knowledge/plain.md").read_text(encoding="utf-8")
+        self.assertTrue(plain_text.startswith("---\n"))
+        self.assertIn("created_at:", plain_text)
+        self.assertIn("updated_at:", plain_text)
+
+        # note-edit editing an existing frontmatter note updates updated_at automatically
+        old_ts = "2020-01-01T00:00:00Z"
+        (self.vault / "knowledge/fm-edit.md").write_text(
+            f'---\n{{"id": "fm-edit-1", "created_at": "{old_ts}", "updated_at": "{old_ts}"}}\n---\nOld body.\n',
+            encoding="utf-8",
+        )
+        engine.sync()
+        before = engine.note_read("knowledge/fm-edit.md")
+        edit_note(engine, {
+            "source": "knowledge/fm-edit.md",
+            "expected_sha256": before["sha256"],
+            "edits": [{"old": "Old body.", "new": "New body."}],
+        })
+        with engine.store._connect() as db:
+            edited_rec = json.loads(db.execute("SELECT payload FROM records WHERE id='fm-edit-1'").fetchone()[0])
+        self.assertEqual(edited_rec["created_at"], old_ts)
+        self.assertRegex(edited_rec["updated_at"], ts_re)
+        self.assertNotEqual(edited_rec["updated_at"], old_ts)
+
+        # note-edit changing updated_at to bad-date fails BEFORE writing
+        after = engine.note_read("knowledge/fm-edit.md")
+        with self.assertRaises(ValueError):
+            edit_note(engine, {
+                "source": "knowledge/fm-edit.md",
+                "expected_sha256": after["sha256"],
+                "edits": [{"old": f'"updated_at": "{edited_rec["updated_at"]}"', "new": '"updated_at": "bad-date"'}],
+            })
+        self.assertEqual(engine.note_read("knowledge/fm-edit.md")["sha256"], after["sha256"])
+
+    def test_18_secret_filter_rejects_secret_keys_and_identity_fields(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.preferences import save as save_prefs
+
+        save_prefs(self.vault, {"secret_filter": True})
+        fake_key = "sk-" + "z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4"
+        engine = SyncEngine(self.vault, self.state)
+
+        # Secret in top-level metadata key name must be rejected before write
+        p1 = self.vault / "knowledge/sec-key-top.md"
+        with self.assertRaises(ValueError):
+            engine.note_create("knowledge/sec-key-top.md", "Clean.", {fake_key: "val"})
+        self.assertFalse(p1.exists())
+
+        # Secret in nested metadata key name must be rejected before write
+        p2 = self.vault / "knowledge/sec-key-nested.md"
+        with self.assertRaises(ValueError):
+            engine.note_create("knowledge/sec-key-nested.md", "Clean.", {"facts": {fake_key: "val"}})
+        self.assertFalse(p2.exists())
+
+        # Secret in id or project must be rejected (not rewritten to [REDACTED])
+        for field in ("id", "project"):
+            p = self.vault / f"knowledge/sec-{field}.md"
+            with self.assertRaises(ValueError):
+                engine.note_create(f"knowledge/sec-{field}.md", "Clean.", {field: fake_key})
+            self.assertFalse(p.exists())
+
+    def test_19_note_create_prewrite_validates_rejected_inference(self) -> None:
+        from vesper.sync import SyncEngine
+
+        engine = SyncEngine(self.vault, self.state)
+        target = self.vault / "knowledge/bad-inference.md"
+        with self.assertRaises(ValueError):
+            engine.note_create(
+                "knowledge/bad-inference.md",
+                "Claim without reason.",
+                {"id": "inf-bad-1", "kind": "inference", "validity": "rejected"},
+            )
+        self.assertFalse(target.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

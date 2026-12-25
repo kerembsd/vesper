@@ -523,7 +523,8 @@ def _restore_inputs(engine, row):
 def _rewrite(engine, source, current, target):
     from vesper.notes import apply
     return apply(engine, {'source': source, 'expected_sha256': hashlib.sha256(current).hexdigest(),
-                          'edits': [{'old': current.decode(), 'new': target.decode()}]})
+                          'edits': [{'old': current.decode(), 'new': target.decode()}]},
+                 preserve_timestamps=True)
 
 
 def _move_without_replace(source, destination, digest):

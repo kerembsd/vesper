@@ -427,3 +427,110 @@ def _path_rule(vault_root, folders, files=(), *, unresolved=True):
         return matches(real)
     return local_only
 
+
+SYSTEM_TIMESTAMP_KEYS = frozenset({'created_at', 'updated_at'})
+
+
+def utc_now_iso():
+    """Return the current system clock time as a deterministic UTC ISO 8601 timestamp."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def reject_model_timestamps(metadata, *, allow_empty=False):
+    """Refuse caller-supplied created_at or updated_at; Vesper owns both timestamps."""
+    if not isinstance(metadata, dict):
+        return
+    for key in ('created_at', 'updated_at'):
+        if key not in metadata:
+            continue
+        val = metadata[key]
+        if allow_empty and (val is None or (isinstance(val, str) and not val.strip())):
+            continue
+        raise ValueError('created_at and updated_at are managed by Vesper; do not set them directly')
+
+
+def assert_timestamps_unchanged(old_meta, new_meta):
+    """Refuse edits that add, modify, or remove created_at or updated_at."""
+    old_meta = old_meta if isinstance(old_meta, dict) else {}
+    new_meta = new_meta if isinstance(new_meta, dict) else {}
+    for key in ('created_at', 'updated_at'):
+        old_present = key in old_meta
+        new_present = key in new_meta
+        if old_present != new_present or old_meta.get(key) != new_meta.get(key):
+            raise ValueError('created_at and updated_at are managed by Vesper; do not modify or delete them')
+
+
+def stamp_markdown_timestamps(text, *, is_new, now_ts=None):
+    """Stamp runtime-owned created_at/updated_at while preserving BOM, line endings, and body bytes.
+
+    - New notes (is_new=True) always receive both created_at and updated_at, even without frontmatter.
+    - Existing notes (is_new=False) only update updated_at and never fabricate a missing created_at.
+    - Receipts and generated files are left untouched.
+    """
+    if now_ts is None:
+        now_ts = utc_now_iso()
+    bom = '\ufeff' if text.startswith('\ufeff') else ''
+    body_text = text[1:] if bom else text
+    nl = '\r\n' if '\r\n' in body_text else '\n'
+    lines = body_text.splitlines(keepends=True)
+
+    has_fm = False
+    end = None
+    if lines and lines[0].strip() == '---':
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+        if end is not None:
+            has_fm = True
+
+    if not has_fm:
+        if is_new:
+            header = f'---{nl}created_at: "{now_ts}"{nl}updated_at: "{now_ts}"{nl}---{nl}'
+        else:
+            header = f'---{nl}updated_at: "{now_ts}"{nl}---{nl}'
+        return bom + header + body_text
+
+    try:
+        meta, _body, _pw, _ = _parse_frontmatter(body_text)
+    except (ValueError, RecursionError):
+        return text
+    if not isinstance(meta, dict) or meta.get('kind') == 'receipt' or meta.get('generated') is True:
+        return text
+
+    fm_nl = '\r\n' if lines[0].endswith('\r\n') else '\n'
+    raw_block = ''.join(lines[1:end])
+    rest = ''.join(lines[end:])
+    stripped_block = raw_block.strip()
+    if stripped_block.startswith('{'):
+        try:
+            obj = json.loads(stripped_block)
+        except ValueError:
+            return text
+        if not isinstance(obj, dict):
+            return text
+        if is_new:
+            obj['created_at'] = now_ts
+        obj['updated_at'] = now_ts
+        indent = 2 if '\n' in stripped_block else None
+        rendered = json.dumps(obj, ensure_ascii=False, indent=indent)
+        if fm_nl == '\r\n':
+            rendered = rendered.replace('\n', '\r\n')
+        return bom + lines[0] + rendered + fm_nl + rest
+
+    fm_lines = list(lines[1:end])
+
+    def _upsert_yaml_key(block_lines, key, value):
+        pattern = re.compile(r'^' + re.escape(key) + r'\s*:.*$', re.ASCII)
+        for idx, line in enumerate(block_lines):
+            if pattern.match(line.rstrip('\r\n')):
+                line_nl = '\r\n' if line.endswith('\r\n') else ('\n' if line.endswith('\n') else fm_nl)
+                block_lines[idx] = f'{key}: "{value}"{line_nl}'
+                return
+        if block_lines and not block_lines[-1].endswith(('\n', '\r\n')):
+            block_lines[-1] = block_lines[-1] + fm_nl
+        block_lines.append(f'{key}: "{value}"{fm_nl}')
+
+    if is_new:
+        _upsert_yaml_key(fm_lines, 'created_at', now_ts)
+    _upsert_yaml_key(fm_lines, 'updated_at', now_ts)
+    return bom + lines[0] + ''.join(fm_lines) + rest
+
