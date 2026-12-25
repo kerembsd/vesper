@@ -186,7 +186,7 @@ class VesperLayoutTest(unittest.TestCase):
         for legacy in ("v3-install.json", "update-lock.sqlite3", "last-update.json", "update-journal.json"):
             self.assertFalse((self.state / legacy).exists(), f"did not expect {legacy}")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), "1.0.0")
+        self.assertEqual(manifest.get("version"), (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip())
 
     def test_learn_review_json_and_human_outputs_succeed(self) -> None:
         self._install()

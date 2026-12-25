@@ -12,6 +12,17 @@ Vesper follows [Semantic Versioning](https://semver.org/):
 
 No auto-updater is included. Upgrades and rollbacks are explicit manual steps documented in [INSTALL.md](INSTALL.md).
 
+## [1.0.1] — 2026-12-26
+
+### Fixed
+- Runtime-owned UTC creation and modification timestamps now cover new companion files, managed note edits, and companion compaction (including decision ledgers and archives).
+- Session cards use the existing checkpoint writer; reject caller-supplied clock overrides and manually dated session-card headings. Opt-in recording-time markers support new journal entries and rules without asking the model to guess the date.
+- Project templates receive runtime timestamps. Direct agent editor writes trigger a warning; external user edits and historical unknown dates remain untouched by sync.
+- Preserve original creation times, actual event dates, no-op/idempotent behavior and exact undo history. No new runtime dependencies.
+- Seven regression tests cover these paths; canonical temporary paths keep macOS CI portable.
+
+Upgrade from the verified release ZIP using the manual upgrade procedure in [INSTALL.md](INSTALL.md). Back up the vault and outside-vault state first.
+
 ## [1.0.0] — 2026-12-25
 
 First public release of Vesper.
