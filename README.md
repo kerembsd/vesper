@@ -69,6 +69,7 @@ Run from the vault root. Interactive terminals print compact text (respecting `N
 | `python3 vesper.py recap --human` | Daily summary (`--days N` for longer ranges) |
 | `python3 vesper.py learn --review` | Review pending learnings (`--json` or `--human`) |
 | `python3 vesper.py jev status` | Optional Jev advisor (off by default, no overhead when off) |
+| `python3 vesper.py mobile-inbox <action>` | Opt-in offline iCloud Drive inbox ([docs/MOBILE-INBOX.md](docs/MOBILE-INBOX.md)) |
 
 Search examples:
 

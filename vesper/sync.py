@@ -544,7 +544,7 @@ class SyncEngine:
                              'write the intended character instead') from None
         return cand_record
 
-    def _assert_unique_record_id(self, record_id, *, exclude_source=None):
+    def _assert_unique_record_id(self, record_id, *, exclude_source=None, _skip_disk_walk=False):
         """Reject record_id if another indexed or unindexed vault source already uses it."""
         if not isinstance(record_id, str) or not record_id.strip():
             return
@@ -559,6 +559,8 @@ class SyncEngine:
                     existing_src = json.loads(rec[0]).get('source')
             if existing_src is not None and existing_src != exclude_source:
                 raise ValueError(f'record id {record_id!r} already exists in another source')
+            if _skip_disk_walk:
+                return
             try:
                 indexed_sources = dict(db.execute('SELECT source, id FROM markdown_sources').fetchall())
             except sqlite3.Error:
@@ -2061,7 +2063,7 @@ class SyncEngine:
             'for other Markdown files use note-edit with expected_sha256: null and content'
         )
 
-    def note_create(self, source, text, metadata=None, idempotency_key=None, evidence_refs=None):
+    def note_create(self, source, text, metadata=None, idempotency_key=None, evidence_refs=None, *, _defer_sync=False):
         if _MODULE_DIR not in sys.path:
             sys.path.insert(0, _MODULE_DIR)
         if not isinstance(text, str) or not text.strip() or (metadata is not None and not isinstance(metadata, dict)):
@@ -2156,10 +2158,22 @@ class SyncEngine:
                 if path.exists():
                     raise ValueError('source exists; preserve and edit deliberately')
                 record_id = metadata.get('id', 'md-' + _hash(source)[:24])
-                self._assert_unique_record_id(record_id, exclude_source=source)
+                self._assert_unique_record_id(record_id, exclude_source=source, _skip_disk_walk=_defer_sync)
                 if idempotency_file:
                     _journal_idempotency(idempotency_file, journal, fingerprint, 'pending')
                 self._intent(source, None, intended, 'note')
+            if _defer_sync:
+                self._record_redactions(redacted)
+                return {
+                    'status': 'staged',
+                    'source': source,
+                    'record_id': metadata.get('id', 'md-' + _hash(source)[:24]),
+                    'sha256': _hash(intended),
+                    'redacted': redacted,
+                    'secrets_redacted': redacted,
+                    '_idempotency_key': idempotency_key,
+                    '_fingerprint': fingerprint,
+                }
             result = self.sync()
             record_id = metadata.get('id', 'md-' + _hash(source)[:24])
             if self._source_issues(result, source, record_id):
@@ -2185,6 +2199,84 @@ class SyncEngine:
             if refs:
                 created_details['evidence_refs'] = refs
             return created_details
+
+    def verify_indexed_notes(self, staged_items):
+        """Sync once and verify a batch of staged notes against both disk and SQLite index.
+
+        Returns (verified_by_source, failed_by_source, sync_result).
+        """
+        from vesper.notes import _idempotency_path, _seal_idempotency
+        result = self.sync()
+        warnings, _withheld = agent_sync_warnings(result.get('warnings', []))
+        verified = {}
+        failed = {}
+        items = list(staged_items or [])
+        if not items:
+            return verified, failed, result
+        record_ids = [item['record_id'] for item in items if item.get('record_id')]
+        rows = {}
+        if record_ids:
+            with self.store._connect() as db:
+                for i in range(0, len(record_ids), 500):
+                    chunk = record_ids[i:i + 500]
+                    placeholders = ','.join('?' for _ in chunk)
+                    for rid, payload in db.execute(
+                        f'SELECT id, payload FROM records WHERE id IN ({placeholders})',
+                        chunk,
+                    ):
+                        rows[rid] = payload
+        with note_locked(self) as folder:
+            for item in items:
+                source = item['source']
+                record_id = item['record_id']
+                expected_sha = item['sha256']
+                if self._source_issues(result, source, record_id):
+                    failed[source] = 'source_sync_issue'
+                    continue
+                payload_raw = rows.get(record_id)
+                if not payload_raw:
+                    failed[source] = 'missing_from_index'
+                    continue
+                try:
+                    record = json.loads(payload_raw)
+                except ValueError:
+                    failed[source] = 'invalid_index_payload'
+                    continue
+                path = self.root / source
+                try:
+                    disk_bytes = path.read_bytes()
+                except OSError:
+                    failed[source] = 'missing_on_disk'
+                    continue
+                if (
+                    record.get('source') != source
+                    or record.get('source_sha256') != expected_sha
+                    or _hash(disk_bytes) != expected_sha
+                ):
+                    failed[source] = 'readback_mismatch'
+                    continue
+                details = {
+                    'status': 'succeeded',
+                    'source': source,
+                    'record_id': record_id,
+                    'sha256': expected_sha,
+                    'redacted': int(item.get('redacted') or 0),
+                    'secrets_redacted': int(item.get('secrets_redacted') or 0),
+                    'warnings': warnings,
+                    'conflicts': result.get('conflicts', []),
+                    'source_sync': {
+                        'status': result.get('status'),
+                        'warnings': warnings,
+                        'conflicts': result.get('conflicts', []),
+                    },
+                }
+                idem_key = item.get('_idempotency_key')
+                fingerprint = item.get('_fingerprint')
+                if idem_key and fingerprint:
+                    journal = {'status': 'succeeded', 'source': source, 'sha256': expected_sha}
+                    _seal_idempotency(_idempotency_path(folder, idem_key), journal, fingerprint, details)
+                verified[source] = details
+        return verified, failed, result
 
     def task_create(self, source, text, metadata):
         if not isinstance(source, str) or not source.startswith('tasks/') or not source.endswith('.md'):

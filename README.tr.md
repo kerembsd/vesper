@@ -69,6 +69,7 @@ Kasa kökünden çalıştırılır. Etkileşimli terminallerde kısa metin (`NO_
 | `python3 vesper.py recap --human` | Günlük özet (daha uzun aralık için `--days N`) |
 | `python3 vesper.py learn --review` | Bekleyen öğrenimleri listeler (`--json` veya `--human`) |
 | `python3 vesper.py jev status` | İsteğe bağlı Jev danışmanı (varsayılan kapalı, kapalıyken ek yük yok) |
+| `python3 vesper.py mobile-inbox <action>` | İsteğe bağlı çevrimdışı iCloud Drive gelen kutusu ([docs/MOBILE-INBOX.tr.md](docs/MOBILE-INBOX.tr.md)) |
 
 Arama örnekleri:
 

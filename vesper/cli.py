@@ -2136,6 +2136,22 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     moc_parser = sub.add_parser("moc", help="Generate or update Obsidian Map of Content (MOC) note")
     moc_parser.add_argument("--folder", default="knowledge", help="Vault-relative folder for MOC (default: knowledge)")
     moc_parser.add_argument("--file", default="MOC.md", help="Filename of MOC (default: MOC.md)")
+    mobile_inbox_p = sub.add_parser(
+        "mobile-inbox",
+        help="Opt-in, offline-first Mobile Inbox ingestion from iCloud Drive JSON captures",
+    )
+    mobile_inbox_p.add_argument(
+        "action",
+        choices=("enable", "status", "run", "sync", "retry", "disable"),
+        help="Action to perform on Mobile Inbox",
+    )
+    mobile_inbox_p.add_argument("--inbox-dir", default=None, help="Path to the Mobile Inbox folder")
+    mobile_inbox_p.add_argument("--interval", type=int, default=120, help="launchd StartInterval in seconds (default: 120)")
+    mobile_inbox_p.add_argument("--settle-seconds", type=float, default=2.0, help="Minimum file age before ingesting (default: 2.0)")
+    mobile_inbox_p.add_argument("--no-launchd", action="store_true", help="Do not load/unload launchd via launchctl")
+    mobile_inbox_p.add_argument("--launch-agents-dir", default=None, help="Override LaunchAgents directory (for testing)")
+    mobile_inbox_p.add_argument("--quiet", action="store_true", help="Suppress stdout when status is empty, unchanged, disabled, or busy")
+    mobile_inbox_p.add_argument("--force", action="store_true", help="Rescan inbox even if directory signature is unchanged")
     return root
 
 
@@ -2404,7 +2420,7 @@ def main(argv=None, return_result=False, outside_check=True):
             import vesper.core as engine
         else:
             # The advisor switch reads and writes one small file; it needs no index or sync engine.
-            engine = load_engine() if args.command not in ("parts", "jev", "project-scope", "bridge", "chat-trace", "workspace", "lint", "moc", "triage", "feedback", "checkpoint", "session-writes", "session-undo") else None
+            engine = load_engine() if args.command not in ("parts", "jev", "project-scope", "bridge", "chat-trace", "workspace", "lint", "moc", "mobile-inbox", "triage", "feedback", "checkpoint", "session-writes", "session-undo") else None
             database = state / "memory.sqlite3"
             doctor_without_index = read_only_doctor and not (database.exists() or database.is_symlink())
             if engine and not doctor_without_index:
@@ -3874,6 +3890,40 @@ def main(argv=None, return_result=False, outside_check=True):
             _ensure_scripts_path()
             import vesper.lint as linter
             result = linter.manage(vault, "moc", folder=args.folder, moc_file=args.file)
+        elif args.command == "mobile-inbox":
+            _ensure_scripts_path()
+            from vesper import mobile_inbox
+            if args.action == "enable":
+                result = mobile_inbox.enable_inbox(
+                    vault,
+                    state,
+                    inbox_dir=args.inbox_dir,
+                    interval_seconds=args.interval,
+                    settle_seconds=args.settle_seconds,
+                    install_launchd=not args.no_launchd,
+                    launch_agents_dir=args.launch_agents_dir,
+                )
+            elif args.action == "disable":
+                result = mobile_inbox.disable_inbox(
+                    vault,
+                    state,
+                    unload_launchd=not args.no_launchd,
+                    launch_agents_dir=args.launch_agents_dir,
+                )
+            elif args.action == "status":
+                result = mobile_inbox.inbox_status(
+                    vault,
+                    state,
+                    launch_agents_dir=args.launch_agents_dir,
+                )
+            elif args.action == "retry":
+                result = mobile_inbox.retry_inbox(vault, state)
+            else:
+                result = mobile_inbox.run_inbox(vault, state, force=args.force)
+            if args.quiet and result.get("status") in ("empty", "unchanged", "disabled", "busy"):
+                if return_result:
+                    return result, 0
+                return 0
         else:
             payload = request_json(args.file)
             if not isinstance(payload, dict):

@@ -1012,6 +1012,31 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
             return format_human(result)
         except Exception:
             return json.dumps(result, ensure_ascii=False, indent=2)
+    if command == 'mobile-inbox':
+        state_label = 'enabled' if result.get('enabled') else 'disabled'
+        lines = [f"Mobile Inbox: {result.get('status', state_label)} ({state_label})"]
+        if result.get('inbox_dir'):
+            lines.append(f"Inbox folder: {ascii_text(result['inbox_dir'])}")
+        counts = result.get('counts')
+        if isinstance(counts, dict):
+            lines.append(
+                f"Records: submitted={counts.get('submitted', 0)}, "
+                f"imported={counts.get('imported', 0)}, "
+                f"pending={counts.get('pending', 0)}, "
+                f"duplicate={counts.get('duplicate', 0)}, "
+                f"rejected={counts.get('rejected', 0)}"
+            )
+        if result.get('syncing_placeholders'):
+            lines.append(f"Syncing iCloud placeholders: {result['syncing_placeholders']}")
+        launchd = result.get('launchd')
+        if isinstance(launchd, dict):
+            ld_state = 'loaded' if launchd.get('loaded') else ('installed' if launchd.get('installed') else 'not installed')
+            lines.append(f"launchd: {ld_state} ({ascii_text(launchd.get('label', ''))})")
+            if launchd.get('error'):
+                lines.append(f"launchd note: {ascii_text(launchd['error'])}")
+        if result.get('last_run_at'):
+            lines.append(f"Last run: {ascii_text(result['last_run_at'])} ({ascii_text(result.get('last_run_status', ''))})")
+        return '\n'.join(lines)
     if command == 'audit':
         try:
             from vesper.audit import format_audit_human
