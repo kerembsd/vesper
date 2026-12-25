@@ -461,12 +461,100 @@ def assert_timestamps_unchanged(old_meta, new_meta):
             raise ValueError('created_at and updated_at are managed by Vesper; do not modify or delete them')
 
 
+def _stamp_json_object_timestamps(raw_block, *, is_new, now_ts, fm_nl):
+    """Update only created_at/updated_at spans in a raw JSON object without altering other keys."""
+    decoder = json.JSONDecoder()
+    length = len(raw_block)
+    i = 0
+    while i < length and raw_block[i] in ' \t\r\n':
+        i += 1
+    if i >= length or raw_block[i] != '{':
+        return None
+    i += 1
+    spans = []  # (key, val_start, val_end)
+    last_end = i
+    first = True
+    while True:
+        while i < length and raw_block[i] in ' \t\r\n':
+            i += 1
+        if i >= length:
+            return None
+        if raw_block[i] == '}':
+            close_idx = i
+            break
+        if not first:
+            if raw_block[i] != ',':
+                return None
+            i += 1
+            while i < length and raw_block[i] in ' \t\r\n':
+                i += 1
+            if i >= length:
+                return None
+        first = False
+        try:
+            key, key_end = decoder.raw_decode(raw_block, i)
+        except ValueError:
+            return None
+        if not isinstance(key, str):
+            return None
+        i = key_end
+        while i < length and raw_block[i] in ' \t\r\n':
+            i += 1
+        if i >= length or raw_block[i] != ':':
+            return None
+        i += 1
+        while i < length and raw_block[i] in ' \t\r\n':
+            i += 1
+        val_start = i
+        try:
+            _val, val_end = decoder.raw_decode(raw_block, val_start)
+        except ValueError:
+            return None
+        spans.append((key, val_start, val_end))
+        last_end = val_end
+        i = val_end
+
+    # Replace existing target keys in-place without touching any other member bytes.
+    targets = ('created_at', 'updated_at') if is_new else ('updated_at',)
+    quoted_now = json.dumps(now_ts)
+    replacements = [
+        (vs, ve, quoted_now)
+        for k, vs, ve in spans
+        if k in targets
+    ]
+    present_keys = {k for k, _vs, _ve in spans}
+    missing = [k for k in targets if k not in present_keys]
+
+    result = raw_block
+    if missing:
+        multiline = '\n' in raw_block[:close_idx].strip()
+        if multiline:
+            tail = raw_block[last_end:close_idx]
+            close_indent = tail.rsplit('\n', 1)[-1] if '\n' in tail else ''
+            member_indent = close_indent + '  '
+            ins = ''.join(f',{fm_nl}{member_indent}{json.dumps(k)}: {quoted_now}' for k in missing) if spans else (
+                f'{fm_nl}{member_indent}' + f',{fm_nl}{member_indent}'.join(f'{json.dumps(k)}: {quoted_now}' for k in missing) + f'{fm_nl}{close_indent}'
+            )
+            insert_pos = last_end if spans else close_idx
+        else:
+            prefix = ', ' if spans else ''
+            ins = prefix + ', '.join(f'{json.dumps(k)}: {quoted_now}' for k in missing)
+            insert_pos = last_end if spans else close_idx
+        replacements.append((insert_pos, insert_pos, ins))
+
+    for start, end, new_text in sorted(replacements, key=lambda item: (item[0], item[1]), reverse=True):
+        result = result[:start] + new_text + result[end:]
+    return result
+
+
 def stamp_markdown_timestamps(text, *, is_new, now_ts=None):
     """Stamp runtime-owned created_at/updated_at while preserving BOM, line endings, and body bytes.
 
     - New notes (is_new=True) always receive both created_at and updated_at, even without frontmatter.
     - Existing notes (is_new=False) only update updated_at and never fabricate a missing created_at.
     - Receipts and generated files are left untouched.
+    - JSON frontmatter is updated by value-span replacement so duplicate/conflicting keys and all
+      other member bytes remain intact.
     """
     if now_ts is None:
         now_ts = utc_now_iso()
@@ -499,22 +587,11 @@ def stamp_markdown_timestamps(text, *, is_new, now_ts=None):
     fm_nl = '\r\n' if lines[0].endswith('\r\n') else '\n'
     raw_block = ''.join(lines[1:end])
     rest = ''.join(lines[end:])
-    stripped_block = raw_block.strip()
-    if stripped_block.startswith('{'):
-        try:
-            obj = json.loads(stripped_block)
-        except ValueError:
+    if raw_block.lstrip().startswith('{'):
+        updated_block = _stamp_json_object_timestamps(raw_block, is_new=is_new, now_ts=now_ts, fm_nl=fm_nl)
+        if updated_block is None:
             return text
-        if not isinstance(obj, dict):
-            return text
-        if is_new:
-            obj['created_at'] = now_ts
-        obj['updated_at'] = now_ts
-        indent = 2 if '\n' in stripped_block else None
-        rendered = json.dumps(obj, ensure_ascii=False, indent=indent)
-        if fm_nl == '\r\n':
-            rendered = rendered.replace('\n', '\r\n')
-        return bom + lines[0] + rendered + fm_nl + rest
+        return bom + lines[0] + updated_block + rest
 
     fm_lines = list(lines[1:end])
 

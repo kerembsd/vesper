@@ -233,6 +233,47 @@ _COMPANION_FILES = frozenset({
 })
 
 
+def _screen_note_edit_secrets(engine, text):
+    """Reject secrets in raw text and decoded frontmatter (including duplicate JSON keys & escapes)."""
+    if engine._protect(text)[1]:
+        raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+    body_text = text[1:] if text.startswith('\ufeff') else text
+    lines = body_text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != '---':
+        return
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+    if end is None:
+        return
+    header = ''.join(lines[1:end]).strip()
+    if not header:
+        return
+    if header.startswith('{'):
+        all_pairs = []
+
+        def _capture_all(pairs):
+            all_pairs.extend(pairs)
+            return dict(pairs)
+
+        try:
+            json.loads(header, object_pairs_hook=_capture_all)
+        except (ValueError, RecursionError):
+            return  # Invalid JSON is rejected by _validate_candidate_markdown.
+        for k, v in all_pairs:
+            _protected, count = engine._protect_metadata({k: v})
+            if count:
+                raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+        return
+    from vesper import frontmatter as _fm
+    try:
+        meta, _body, _pw, _ = _fm._parse_frontmatter(body_text)
+    except (ValueError, RecursionError):
+        return
+    if isinstance(meta, dict) and meta:
+        _protected, count = engine._protect_metadata(meta)
+        if count:
+            raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+
+
 def _is_companion_markdown(source):
     return source in _COMPANION_FILES or Path(source).name == 'Rules.md'
 
@@ -853,8 +894,7 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
         _check_source_size(len(updated))
         # Preserve the exact requested bytes. With the opt-in filter enabled,
         # reject a secret-bearing result instead of silently rewriting its anchors.
-        if engine._protect(text)[1]:
-            raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+        _screen_note_edit_secrets(engine, text)
         # Validate dates, frontmatter, schema, surrogates, and ID uniqueness before writing to disk.
         if not _index_excluded(engine, source):
             from datetime import datetime as _dt
@@ -896,6 +936,7 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
             cand_record = engine._validate_candidate_markdown(source, text, updated)
             if cand_record is not None:
                 engine._assert_unique_record_id(cand_record['id'], exclude_source=source)
+        _screen_note_edit_secrets(engine, text)
         path.parent.mkdir(parents=True, exist_ok=True)
         path = source_path(engine, source)
         with staged_note(path, updated, expected_exists=raw is not None) as publish:

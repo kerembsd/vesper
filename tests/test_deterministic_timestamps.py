@@ -296,6 +296,99 @@ class DeterministicTimestampsTest(unittest.TestCase):
         rec = self._record(engine, "keep-1")
         self.assertEqual(rec["updated_at"], "2026-12-25T09:00:00Z")
 
+    def test_duplicate_json_keys_fail_closed_preserved_on_note_edit(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.notes import apply as edit_note
+
+        cases = [
+            (
+                "dup-vis",
+                '{"id": "dup-vis", "visibility": "private", "visibility": "public"}',
+                "visibility",
+                "private",
+                '"visibility": "private"',
+            ),
+            (
+                "dup-rem",
+                '{"id": "dup-rem", "remote_allowed": false, "remote_allowed": true}',
+                "remote_allowed",
+                False,
+                '"remote_allowed": false',
+            ),
+            (
+                "dup-sens",
+                '{"id": "dup-sens", "sensitivity": "restricted", "sensitivity": "normal"}',
+                "sensitivity",
+                "restricted",
+                '"sensitivity": "restricted"',
+            ),
+            (
+                "dup-trust",
+                '{"id": "dup-trust", "trusted": false, "trusted": true}',
+                "trust",
+                "untrusted",
+                '"trusted": false',
+            ),
+        ]
+        engine = SyncEngine(self.vault, self.state)
+        for rid, header, field, expected, raw_marker in cases:
+            path = self.vault / f"knowledge/{rid}.md"
+            path.write_text(f"---\n{header}\n---\nOld body.\n", encoding="utf-8")
+        engine.sync()
+
+        for rid, _header, field, expected, raw_marker in cases:
+            snap = engine.note_read(f"knowledge/{rid}.md")
+            edit_note(engine, {
+                "source": f"knowledge/{rid}.md",
+                "expected_sha256": snap["sha256"],
+                "edits": [{"old": "Old body.", "new": "New body."}],
+            })
+            disk = (self.vault / f"knowledge/{rid}.md").read_text(encoding="utf-8")
+            self.assertIn(raw_marker, disk, f"{rid} lost fail-closed duplicate key on disk")
+            rec = self._record(engine, rid)
+            self.assertEqual(rec.get(field), expected, f"{rid} {field} weakened after note-edit")
+            self.assertRegex(rec["updated_at"], TS_RE)
+
+    def test_note_edit_rejects_unicode_escaped_secret_keys_and_values(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.notes import apply as edit_note
+        from vesper.preferences import save as save_prefs
+
+        save_prefs(self.vault, {"secret_filter": True})
+        escaped_key = r"\u0073k-a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+        engine = SyncEngine(self.vault, self.state)
+
+        # Create cases: escaped secret value, escaped secret key name, escaped secret in earlier duplicate key
+        create_cases = [
+            ("esc-val", f'{{"id": "esc-val", "api_key": "{escaped_key}"}}'),
+            ("esc-key", f'{{"id": "esc-key", "{escaped_key}": "hello"}}'),
+            ("esc-dup", f'{{"id": "esc-dup", "api_key": "{escaped_key}", "api_key": "safe"}}'),
+        ]
+        for rid, header in create_cases:
+            target = self.vault / f"knowledge/{rid}.md"
+            with self.assertRaises(ValueError, msg=f"{rid} should have been rejected"):
+                edit_note(engine, {
+                    "source": f"knowledge/{rid}.md",
+                    "expected_sha256": None,
+                    "content": f"---\n{header}\n---\nClean body.\n",
+                })
+            self.assertFalse(target.exists(), f"{rid} must not be written to disk")
+
+        # Existing clean note edit trying to inject escaped secret value or key
+        engine.note_create("knowledge/clean-esc.md", "Clean body.", {"id": "clean-esc-1", "title": "Clean"})
+        snap = engine.note_read("knowledge/clean-esc.md")
+        for injection in (
+            f'"api_key": "{escaped_key}", ',
+            f'"{escaped_key}": "hello", ',
+        ):
+            with self.assertRaises(ValueError):
+                edit_note(engine, {
+                    "source": "knowledge/clean-esc.md",
+                    "expected_sha256": snap["sha256"],
+                    "edits": [{"old": '"title": "Clean"', "new": f'{injection}"title": "Clean"'}],
+                })
+            self.assertEqual(engine.note_read("knowledge/clean-esc.md")["sha256"], snap["sha256"])
+
 
 if __name__ == "__main__":
     unittest.main()
