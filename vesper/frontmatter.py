@@ -437,6 +437,14 @@ def utc_now_iso():
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+_ENTRY_TIME = re.compile(r'(?m)^(#{1,6} |[-*+] )\{\{vesper:now\}\}(?=[ \t\r\n]|$)')
+
+
+def stamp_entry_times(text, now_ts):
+    """Expand only explicitly marked new entry prefixes, never ordinary event dates."""
+    return _ENTRY_TIME.sub(lambda match: match.group(1) + now_ts, text)
+
+
 def reject_model_timestamps(metadata, *, allow_empty=False):
     """Refuse caller-supplied created_at or updated_at; Vesper owns both timestamps."""
     if not isinstance(metadata, dict):

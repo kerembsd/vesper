@@ -139,3 +139,7 @@ Vesper has **no auto-updater**. All updates are explicit and reversible.
 - **Manual upgrade:** Download and verify the new `vesper-<new-version>.zip`, run `install.py --vault ... --state ... --plan` to inspect changes, then run `install.py --vault ... --state ...` followed by `python3 vesper.py sync --passages`.
 - **Rollback:** Download and verify the previous release ZIP (`vesper-<old-version>.zip`), re-run `install.py --vault ... --state ...`, and run `python3 vesper.py sync --passages`.
 - **Uninstall:** Run `python3 -B install.py --vault /path/to/vault --state /path/to/state --uninstall`. Vesper restores managed files, disables Mobile Inbox and unloads its `launchd` job (if enabled), and leaves all personal Markdown notes and ledger history untouched.
+
+## Timestamp ownership
+
+Vesper's managed writers use the machine clock, not model guesses. New human notes and companion starters receive UTC `created_at` and `updated_at`; edits and compaction update the latter without inventing older creation times. Use `checkpoint` for session/decision cards and the explicit `stamp_entries` option for new dated entries in `note-edit` (see the Vesper skill). Receipts retain their explicit local timezone offset. Generated views derive their dates from receipts. No-op writes and undo preserve previous dates. Direct Obsidian/user edits and imported old Markdown are never silently rewritten by sync; observed raw agent editor writes receive a reminder to use managed writers.

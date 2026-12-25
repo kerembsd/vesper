@@ -464,6 +464,19 @@ def _vault_relative(vault, path):
         return None
 
 
+def direct_memory_write_notice(vault, payload):
+    """Warn on observed raw agent edits to memory notes; never edit the user's file."""
+    for path in edited_paths(payload, limit=20):
+        if path.suffix.lower() != '.md' or path.is_symlink():
+            continue
+        relative = _vault_relative(vault, path)
+        if relative and relative.split('/', 1)[0] in ('memory', 'notes', 'knowledge', 'projects', 'tasks'):
+            return ('Vesper timestamp notice: direct editor writes bypass runtime timestamps. '
+                    'Use note-create/note-edit, task-create/task-update, or checkpoint for agent memory writes. '
+                    'Do not invent or backfill unknown timestamps.\n')
+    return ''
+
+
 def file_over_cap(vault, path, cap=DEFAULT_CAP, state=None):
     """(words, over) for one Markdown file, or None when this file is not measured.
 

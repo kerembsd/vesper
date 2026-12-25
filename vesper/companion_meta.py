@@ -50,8 +50,8 @@ STARTERS = {
     'Session.md': (
         '# Session\n\n'
         'No handoff recorded yet. At the end of meaningful work, write the outcome, rationale, '
-        'open next step, and source links under `## YYYY-MM-DD HH:MM · <label> · <session_id[:8]>`. '
-        'Take the timestamp from the hook context `now=` value, or the local system clock—never guess. '
+        'open next step, and source links through a checkpoint card with a label and body. '
+        'Use the checkpoint command so the runtime owns the timestamp and session identity. '
         'In parallel sessions, edit only your own card.\n'
     ),
     'Threads.md': (

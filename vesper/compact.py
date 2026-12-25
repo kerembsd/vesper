@@ -1021,6 +1021,8 @@ def _carry_open_items(target, vault, found, archive_relative):
             content = content[:closed].rstrip('\r\n') + newline * 2 + block + newline + content[closed:]
         else:
             content = content.rstrip('\r\n') + newline * 2 + block
+    from vesper.frontmatter import stamp_markdown_timestamps
+    content = stamp_markdown_timestamps(content, is_new=(existing is None))
     _write(target / 'Threads.md', content)
     return len(fresh)
 
@@ -1145,7 +1147,8 @@ def _record_decisions(target, vault, found, archive_relative, newline, source_re
         added.append(newline + ''.join('<!-- vesper-decision: ' + key + ' -->' + newline for _, key in group))
         added.append((heading if heading else '## (untitled)') + newline + 'Archive: `' + archive_relative + '`' + newline)
         added.extend(line + newline for line, _ in group)
-    text = existing + ''.join(added)
+    from vesper.frontmatter import stamp_markdown_timestamps
+    text = stamp_markdown_timestamps(existing + ''.join(added), is_new=(previous is None))
     _write(path, text)
     if written is not None:
         written.append((path, previous, text))
@@ -1483,7 +1486,8 @@ def _compact_files(vault, target, configured, dry_run=False, now=None, state=Non
                     'open this file directly when needed.', ''])
             elif not existing.endswith('\n'):
                 existing += newline
-            archive_written = existing + ''.join(added)
+            from vesper.frontmatter import stamp_markdown_timestamps
+            archive_written = stamp_markdown_timestamps(existing + ''.join(added), is_new=(previous is None))
             current_live = path.read_bytes() if path.exists() else None
             current_archive = archive.read_bytes() if archive.exists() else None
             if current_live != raw or current_archive != previous:
@@ -1538,7 +1542,8 @@ def _compact_files(vault, target, configured, dry_run=False, now=None, state=Non
                 report.pop(key, None)
             files[name] = dict(report, status='conflict', reason='file changed during compaction; nothing moved, retry')
             continue
-        _write(path, result['live'])
+        from vesper.frontmatter import stamp_markdown_timestamps
+        _write(path, stamp_markdown_timestamps(result['live'], is_new=False))
         files[name] = dict(report, status='compacted')
     statuses = {entry['status'] for entry in files.values()}
     still_over = any(entry.get('within_limit_after') is False and not entry.get('protected_cards')

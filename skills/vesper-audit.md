@@ -48,6 +48,6 @@ Present three concise sections: **Suggested fix** (obvious ones: moved link targ
 
 ## 5. Fix only what is approved
 
-Apply only user-selected items. Edit existing human notes via `note-read` + `note-edit` with expected SHA-256; update tasks via `task-update`. Do not delete old facts: update in place with `corrected (YYYY-MM-DD)` (use `companion-compact` if `Session.md`/`Threads.md` grows past limit). Leave the unselected side of a conflict untouched. Send one source-linked receipt covering changed files.
+Apply only user-selected items. Edit existing human notes via `note-read` + `note-edit` with expected SHA-256; update tasks via `task-update`. Do not delete old facts: update in place (record the correction in a dated entry using note-edit stamp_entries and `{{vesper:now}}` at the start of a heading/bullet) (use `companion-compact` if `Session.md`/`Threads.md` grows past limit). Leave the unselected side of a conflict untouched. Send one source-linked receipt covering changed files.
 
 If no fixes are approved, write nothing—no session card, Threads edit, or receipt.

@@ -2027,6 +2027,8 @@ def main(*, grant_origin=None, gate=None):
             try:
                 from vesper.companion import hook_limit_notice
                 notice += hook_limit_notice(vault, state, payload, harness=args.harness)
+                from vesper.hygiene import direct_memory_write_notice
+                notice += direct_memory_write_notice(vault, payload)
             except Exception:
                 pass
         if not args.metadata_only and event in ('SessionStart', 'PostToolUse') and (state / 'hygiene.json').is_file():

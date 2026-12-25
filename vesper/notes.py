@@ -224,15 +224,6 @@ def read(engine, source):
             'sha256': _hash(raw) if raw is not None else None, 'content': text}
 
 
-_COMPANION_FILES = frozenset({
-    'memory/Core.md',
-    'memory/Rules.md',
-    'memory/Session.md',
-    'memory/Threads.md',
-    'memory/Journal.md',
-})
-
-
 def _screen_note_edit_secrets(engine, text):
     """Reject secrets in raw text and decoded frontmatter (including duplicate JSON keys & escapes)."""
     if engine._protect(text)[1]:
@@ -274,14 +265,10 @@ def _screen_note_edit_secrets(engine, text):
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
 
 
-def _is_companion_markdown(source):
-    return source in _COMPANION_FILES or Path(source).name == 'Rules.md'
-
-
-def apply(engine, request, *, finalize=None, preserve_timestamps=False):
+def apply(engine, request, *, finalize=None, preserve_timestamps=False, runtime_card=False):
     committed = {}
     try:
-        return _apply(engine, request, committed, finalize, preserve_timestamps=preserve_timestamps)
+        return _apply(engine, request, committed, finalize, preserve_timestamps=preserve_timestamps, runtime_card=runtime_card)
     except Exception as exc:
         # Includes cleanup, path checks, directory fsync, sync, DB readback,
         # diagnostics and lock release. Every exception after replace is explicit.
@@ -778,7 +765,7 @@ def _rule_budget_warning(engine, source, text):
     }
 
 
-def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=False):
+def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=False, runtime_card=False):
     from vesper.util import _hash
     from vesper.note_metadata import staged_note
     if not isinstance(request, dict):
@@ -805,6 +792,9 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
             raise ValueError("provide either 'content' or 'text', not both with different values")
     has_body = has_content or has_text
     body_value = request['content'] if has_content else request.get('text')
+    stamp_entries = request.get('stamp_entries', False)
+    if type(stamp_entries) is not bool:
+        raise ValueError('stamp_entries must be boolean')
     idempotency_key = check_idempotency_key(request.get('idempotency_key'))
     refs = evidence_refs(engine, request.get('evidence_refs'), existing=False)
     with locked(engine) as folder:
@@ -818,6 +808,8 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
             canonical_fields['content'] = body_value
         if 'edits' in request:
             canonical_fields['edits'] = request['edits']
+        if stamp_entries:
+            canonical_fields['stamp_entries'] = True
         fingerprint = _request_digest(dict(canonical_fields,
                                            operation='note-edit', source=source,
                                            expected_sha256=expected, evidence_refs=refs))
@@ -831,13 +823,24 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
         actual = _hash(raw) if raw is not None else None
         if actual != expected:
             raise NoteConflict('source changed; note-read again and rebuild the targeted edits')
+        from vesper import frontmatter as _fm
+        now_ts = None
+
+        def entry_times(value):
+            nonlocal now_ts
+            if preserve_timestamps or not stamp_entries or '{{vesper:now}}' not in value:
+                return value
+            if now_ts is None:
+                now_ts = _fm.utc_now_iso()
+            return _fm.stamp_entry_times(value, now_ts)
+
         if raw is None:
             # A missing note is a create. Same name gates as note-create, before any write.
             validate_source_name(source)
             refuse_unicode_alias(engine.root, source)
             if 'edits' in request or not has_body or not isinstance(body_value, str):
                 raise ValueError('new source requires content (or text) and expected_sha256:null')
-            text = body_value
+            text = entry_times(body_value)
             from vesper.frontmatter import parse as _parse_fm
             try:
                 new_meta, _ = _parse_fm(text)
@@ -877,7 +880,15 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
                     raise NoteConflict(f'edit anchor occurs {len(matches)} times; must occur exactly once')
                 if new != old:  # An exact no-op leaves the matched bytes, line endings included.
                     start, end = matches[0]
-                    text = _replace_anchor(text, start, end, new, crlf)
+                    text = _replace_anchor(text, start, end, entry_times(new), crlf)
+        if source == 'memory/Session.md' and not (preserve_timestamps or runtime_card):
+            # Only the established session-card heading syntax is protected. A normal
+            # paragraph or event-date heading is still user-authored content.
+            card_heading = re.compile(r'(?m)^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · [^\r\n]+ · [0-9a-f]{8}(?: [^\r\n]*)?\r?$')
+            old_cards = Counter(card_heading.findall(original if raw is not None else ''))
+            new_cards = Counter(card_heading.findall(text))
+            if new_cards != old_cards:
+                raise ValueError('Session card headings are runtime-owned; use checkpoint')
         _human(text)  # Do not create a managed source or convert a human note into one.
         updated = text.encode('utf-8')  # Keeps BOM and untouched CRLF bytes exactly.
         if updated == raw:
@@ -920,8 +931,6 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
                     old_meta = {}
             cand_meta_preview, _, _, _ = _fm._parse_frontmatter(text)
             if not preserve_timestamps and cand_meta_preview.get('kind') != 'receipt' and cand_meta_preview.get('generated') is not True:
-                has_any_fm = text.lstrip('\ufeff').startswith('---') or (raw is not None and original.lstrip('\ufeff').startswith('---'))
-                skip_stamp = _is_companion_markdown(source) and not has_any_fm
                 if raw is None:
                     _fm.reject_model_timestamps(cand_meta_preview)
                     _check_due_date(cand_meta_preview)
@@ -929,10 +938,9 @@ def _apply(engine, request, committed, finalize=None, *, preserve_timestamps=Fal
                     _fm.assert_timestamps_unchanged(old_meta, cand_meta_preview)
                     if 'due_at' in cand_meta_preview and cand_meta_preview['due_at'] != old_meta.get('due_at'):
                         _check_due_date(cand_meta_preview)
-                if not skip_stamp:
-                    text = _fm.stamp_markdown_timestamps(text, is_new=(raw is None))
-                    updated = text.encode('utf-8')
-                    _check_source_size(len(updated))
+                text = _fm.stamp_markdown_timestamps(text, is_new=(raw is None), now_ts=now_ts)
+                updated = text.encode('utf-8')
+                _check_source_size(len(updated))
             cand_record = engine._validate_candidate_markdown(source, text, updated)
             if cand_record is not None:
                 engine._assert_unique_record_id(cand_record['id'], exclude_source=source)

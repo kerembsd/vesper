@@ -21,7 +21,7 @@ If identity is empty, calibrate naturally in 1–2 brief turns (4–5 questions:
 
 When meaningful work finishes (not every reply), update only changed files (editing the existing card in place on follow-ups in the same session):
 
-- `Session.md`: one handoff card per session at the top: `## YYYY-MM-DD HH:MM · <label> · <session_id[:8]>` (last segment = first 8 chars of Receipt session ID). Rewrite only your own card; never touch `## Previous`/`## Önceki` or archive links. Include outcome, rationale, open next step, and source links. Put decisions on a single line starting with `**Decision:**` / `**Karar:**` and open work starting with `**Open:**` / `**Açık:**`. Take timestamps from hook context `now=` or local clock—never guess. Default limit: 3,000 chars.
+- `Session.md`: use `python3 vesper.py checkpoint --harness CLIENT --session SESSION --file -` with JSON `{"card":{"label":"short topic","body":"outcome, rationale, next step and source links"}}`. Use the exact Receipt session from the hook. The runtime owns the card heading, timestamp, deduplication and session identity. Do not send a `now` field or manually create a dated card. Put decisions on their own `**Decision:**` / `**Karar:**` line inside the card, and open work on `**Open:**` / `**Açık:**` lines. Never edit other cards or archive links. Default limit: 3,000 chars.
 - `Threads.md`: update open thread bodies, owners, and next steps in place; move finished items to the closed section as one short line. Never reduce threads to bare titles. Default limit: 8,000 chars.
 - `Rules.md`: apply the **2-strike gate**—do not turn a one-off correction into a permanent rule unless the user asks or it repeats. Keep universal rules concise (1–2 dated lines, soft cap **8 global rules**; scoped pointers don't count). Put project-scoped rules in `projects/<project>/Rules.md` with a `[scope: <project>]` / `[kapsam: <project>]` pointer in `memory/Rules.md`. Prefer concrete positive examples over long ban lists.
 - `Core.md`: add durable, explicitly supported user preferences; do not invent traits from task outcomes.
@@ -52,8 +52,8 @@ Preserve user folders and existing files. Never edit existing human notes (`Sess
 - **New note:** `python3 vesper.py note-create --file NOTE_JSON` (`{"source":"knowledge/topic.md","text":"body only","metadata":{"kind":"fact","project":"p","visibility":"internal"}}`).
 - **New task:** `python3 vesper.py task-create --file TASK_JSON` (`text` is body only; all metadata inside `metadata`: `id`, `title`, `kind:"task"`, `revision:1`, `status`, `owner`, `visibility`, `project`).
 - **Update task:** `python3 vesper.py task-update --file PATCH_JSON` (`{"id":"...","expected_revision":1,"changes":{"status":"done"}}`). On conflict, re-read and retry; never guess revisions.
-- **Timestamps:** Vesper runtime automatically owns `created_at` and `updated_at` in UTC ISO 8601. Never set, modify, or delete them directly; use `due_at` or separate fields for real event dates.
-- **Sync:** run `python3 vesper.py sync` after writes made outside `note-edit`.
+- **Timestamps:** Runtime owns `created_at` and `updated_at` (UTC ISO 8601), including companion notes. For new dated journal/decision headings or rule bullets, use `"stamp_entries":true` in the note-edit JSON and `## {{vesper:now}} Topic` or `- {{vesper:now}} Rule` at the beginning of the inserted line. The runtime substitutes its recording instant. Never guess a date or set/modify/delete system fields. Real event dates remain separate (`due_at`, etc.).
+- **Sync:** run `python3 vesper.py sync` after external user edits. Sync is read-only for source Markdown and cannot stamp direct editor writes; agents must use managed commands for all vault writes.
 
 ## Session receipts and learnings
 

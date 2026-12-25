@@ -156,7 +156,7 @@ class SignalHygieneTest(unittest.TestCase):
             {
                 "source": "memory/Rules.md",
                 "expected_sha256": initial["sha256"],
-                "edits": [{"old": initial["content"], "new": _rules_doc(8, 3)}],
+                "edits": [{"old": ("# Rules" + initial["content"].split("# Rules", 1)[1]), "new": _rules_doc(8, 3)}],
             }
         )
         self.assertEqual(res_8["status"], "written")
@@ -231,7 +231,7 @@ class SignalHygieneTest(unittest.TestCase):
             {
                 "source": "memory/Rules.md",
                 "expected_sha256": initial["sha256"],
-                "edits": [{"old": initial["content"], "new": _rules_doc(8, 4)}],
+                "edits": [{"old": ("# Rules" + initial["content"].split("# Rules", 1)[1]), "new": _rules_doc(8, 4)}],
             }
         )
         self.assertEqual(res_8["status"], "written")
@@ -354,7 +354,7 @@ class SignalHygieneTest(unittest.TestCase):
                 {
                     "source": "memory/Rules.md",
                     "expected_sha256": cur["sha256"],
-                    "edits": [{"old": cur["content"], "new": _rules_doc(global_n, scoped_n)}],
+                    "edits": [{"old": ("# Rules" + cur["content"].split("# Rules", 1)[1]), "new": _rules_doc(global_n, scoped_n)}],
                 }
             )
 

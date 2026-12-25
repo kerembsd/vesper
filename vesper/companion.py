@@ -63,11 +63,12 @@ def _initialize(vault, state):
     if not target.resolve().is_relative_to(Path(vault).resolve()):
         raise ValueError('Companion directory escapes vault')
     from vesper.note_metadata import create_note
+    from vesper.frontmatter import stamp_markdown_timestamps
     created = []
     for name, text in STARTERS.items():
         path = target / name
         try:
-            create_note(path, text, newline=None)
+            create_note(path, stamp_markdown_timestamps(text, is_new=True), newline=None)
             created.append(name)
         except FileExistsError:
             pass

@@ -118,7 +118,7 @@ def _step_key(session, step, *content):
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
-def _update_note(sync, source, previous, updated):
+def _update_note(sync, source, previous, updated, *, runtime_card=False):
     if updated == previous["content"]:
         return "unchanged"
     request = {"source": source, "expected_sha256": previous["sha256"]}
@@ -126,7 +126,7 @@ def _update_note(sync, source, previous, updated):
         request["content"] = updated
     else:
         request["edits"] = [{"old": previous["content"], "new": updated}]
-    return note_apply(sync, request)["status"]
+    return note_apply(sync, request, runtime_card=runtime_card)["status"]
 
 
 def _confirm_replayed_note(sync, source, previous):
@@ -287,7 +287,7 @@ def _update_card(sync, source, card, session, now):
             # about this owner's prior card, without exposing the private archive.
             previous_card_archived = bool(
                 session and _has_archived_card_owner(moves, owner, end) and _can_report_previous_card(content))
-    status = _update_note(sync, source, previous, updated)
+    status = _update_note(sync, source, previous, updated, runtime_card=True)
     return status, owner if status == "written" else None, status == "written" and previous_card_archived
 
 
@@ -461,21 +461,16 @@ def run_checkpoint(sync, vault, state, request, harness=None, session=None, dry_
       - learn: list of {"candidate": str, "source": str, "scope": str}
       - receipt: {"event_id": str, "summary": str, "refs": [...], "links": [...]}
       - chat_trace: str <= 450 chars
-      - now: ISO timestamp override for tests or current UTC time
+      - timestamps are owned by the runtime; no clock override is accepted in the request
     """
     vault = Path(vault).resolve()
     state = Path(state).resolve()
     if not isinstance(request, dict):
         raise ValueError("checkpoint request must be an object")
 
-    now_str = request.get("now")
-    if now_str:
-        try:
-            now_dt = datetime.fromisoformat(now_str)
-        except Exception:
-            now_dt = datetime.now(timezone.utc)
-    else:
-        now_dt = datetime.now(timezone.utc)
+    if "now" in request:
+        raise ValueError("checkpoint time is owned by the runtime; omit now")
+    now_dt = datetime.now(timezone.utc)
 
     # None from the caller is a failed project lookup: no key, so touched and evidence stay unknown.
     log_key = session if write_session is ... else write_session

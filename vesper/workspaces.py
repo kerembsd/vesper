@@ -822,9 +822,11 @@ def provision_workspace(vault_root, workspace_id, kind=None, name=None, descript
         for fspec in plan["files"]:
             file_path = checked_path(fspec["path"])
             _make_dirs(file_path.parent, created_dirs)
-            content = fspec["content"].encode("utf-8")
+            from vesper.frontmatter import stamp_markdown_timestamps
+            text = stamp_markdown_timestamps(fspec["content"], is_new=True)
+            content = text.encode("utf-8")
             try:
-                create_note(file_path, fspec["content"])
+                create_note(file_path, text)
                 created_files.append({"path": file_path, "content": content, "complete": True})
             except FileExistsError:
                 written_files.append({"path": fspec["path"], "status": "preserved"})
