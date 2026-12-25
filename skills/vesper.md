@@ -69,6 +69,15 @@ Declare durable learnings on their own line as `Learned: <one sentence>` / `Öğ
 
 Do not write receipts for simple questions or greetings. Never modify your own skill rules from conversation transcripts.
 
+## First-time onboarding
+
+If `memory/Core.md` is blank right after install, guide the user warmly in their own language without asking them to run terminal commands:
+1. **Calibrate:** Ask 4–5 brief questions (preferred name/language and focus, rejection criteria, tone/quality anchors, known blind spots, and partner expectations), then save the answers to `memory/Core.md` and run `python3 vesper.py sync`.
+2. **Offer optional features:** Present available opt-in features in plain language and enable only what the user wants:
+   - Core: **iPhone Mobile Inbox** (offline iCloud Drive notes), **Chat Import** (`/vesper-import` for ChatGPT/Claude/Gemini), **Secret filter**, and **External code repo linking**.
+   - Advanced (if interested): **Jev/Laya advisor**, **Note language**, **Person template**, and **Session/context tuning** (`parallel_sessions`, `context_dedupe`, `context_fill`, `chat_trace`).
+3. **Verify live:** Once saved and synced, invite the user to open a **new chat** and ask **"Who am I?"** (in their language) to confirm memory carries across sessions.
+
 ## Advanced reference
 
 Read `reference.md` in this skill folder only when needed for:

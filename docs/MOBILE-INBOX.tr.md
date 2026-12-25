@@ -52,7 +52,7 @@ iPhone'dan yazı veya sesli dikteyle aldığın kişisel notları iCloud Drive �
 
 ## Mac Tarafında Kurulum ve Komutlar
 
-Vault kök dizininde çalıştır:
+En kolay yol ajanına **"Mobile Inbox'ı kur"** demektir; kurulumu ve durum kontrolünü senin yerine yapar. İstersen vault kök dizininde aşağıdaki komutları manuel de çalıştırabilirsin:
 
 ```sh
 # İsteğe bağlı kurulum (launchd: girişte ve 120 sn'de bir)

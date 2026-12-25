@@ -30,9 +30,13 @@ Each capture is a separate UTF-8 `.json` file (max 512 KiB):
 
 Required fields: `uuid` (RFC 4122, alias `id`), `captured_at` (timezone-aware ISO-8601), `text` (non-empty UTF-8 string). Unknown keys (including attempts to inject `visibility`, `remote_allowed`, or `trust`) are rejected.
 
-## CLI Commands
+## Quick Setup
 
-Run from your vault root:
+Simply tell your agent: **"Enable Mobile Inbox."** Your agent runs the opt-in setup below and walks you through the iPhone Shortcut steps.
+
+## CLI Reference
+
+Run from your vault root (for manual setup or troubleshooting):
 
 ```sh
 # Opt in and install the macOS launchd job (runs at login and every 120s)
