@@ -117,6 +117,15 @@ class SecurityHardeningTest(unittest.TestCase):
         self.assertIn("Local Secret Roadmap", local_moc_text)
         self.assertEqual(res_local["skipped"]["local_only"], 0)
 
+        # Broken .vesper-remote.json fails closed for remote-accessible MOC
+        (self.vault / ".vesper-remote.json").write_text("{broken json", encoding="utf-8")
+        with self.assertRaises(ValueError) as ctx:
+            generate_moc(self.vault, target_folder="knowledge", moc_filename="MOC.md")
+        self.assertIn("remote policy", str(ctx.exception))
+        # Explicit local-only MOC may still be generated
+        res_local_broken = generate_moc(self.vault, target_folder="knowledge", moc_filename="LocalMOC.md")
+        self.assertEqual(res_local_broken["skipped"]["local_only"], 0)
+
     def test_3_secrets_redacts_nfd_turkish_quoted_auth_and_curl_flags(self) -> None:
         from vesper.secrets import redact
 
@@ -162,6 +171,13 @@ class SecurityHardeningTest(unittest.TestCase):
         self.assertIn('"visibility": "private"', first_text)
         self.assertNotIn('"project":', first_text)
         self.assertNotIn('"kind":', first_text)
+
+        # note_create with unknown sensitivity reports sensitivity conflict (not 'invalid visibility')
+        with self.assertRaises(ValueError) as sens_ctx:
+            engine.note_create("knowledge/bad-sens.md", "Bad sens.", {"sensitivity": "bogus"})
+        self.assertIn("sensitivity", str(sens_ctx.exception).lower())
+        self.assertNotIn("visibility", str(sens_ctx.exception).lower())
+        self.assertFalse((self.vault / "knowledge/bad-sens.md").exists())
 
         # SyncEngine.create_note rejects duplicate ID before writing file
         target = self.vault / "knowledge/second.md"
@@ -279,6 +295,11 @@ class SecurityHardeningTest(unittest.TestCase):
             updated.index("- 2026-12-25 Follow-up step"),
             updated.index("- 2026-12-20 Latest update"),
         )
+        # Compaction after newest-first insert preserves the newly inserted top thread
+        from vesper.compact import plan as compact_plan
+        cp = compact_plan(updated, "Threads.md", 220, "Archive: memory/Archive/Threads-2026-12.md")
+        if cp is not None:
+            self.assertIn("2026-12-25 Brand new thread", cp["live"])
 
     def test_8_pycache_isolation_and_permission_checks(self) -> None:
         from vesper.entry import _enable_state_pycache

@@ -1444,7 +1444,8 @@ class SyncEngine:
                 previous_payload = old_payloads.get(id)
                 if previous_payload is not None and id in old_owned:
                     previous = json.loads(previous_payload)
-                    if previous.get('visibility') != 'private' and record.get('visibility') == 'private':
+                    if ((previous.get('visibility') != 'private' and record.get('visibility') == 'private')
+                            or (previous.get('trust') != 'untrusted' and record.get('trust') == 'untrusted')):
                         privacy_narrowed = True
                     if previous['source_sha256'] != record['source_sha256']:
                         record['revision'] = max(record['revision'], previous['revision'] + 1)
@@ -1957,9 +1958,11 @@ class SyncEngine:
             raise ValueError('positive revision required (at most %d)' % MAX_REVISION)
         # Refused before the file is written: sync would not index it.
         _check_record_depth(metadata, 'frontmatter')
-        metadata, _, privacy_conflict = normalize_privacy_metadata(metadata)
-        if privacy_conflict or metadata.get('visibility', 'internal') not in VALID_VISIBILITIES:
+        metadata, privacy_warnings, privacy_conflict = normalize_privacy_metadata(metadata)
+        if metadata.get('visibility', 'internal') not in VALID_VISIBILITIES:
             raise ValueError('invalid visibility')
+        if privacy_conflict:
+            raise ValueError(privacy_warnings[0] if privacy_warnings else 'conflicting privacy metadata')
         supersedes = metadata.get('supersedes', [])
         if isinstance(supersedes, str):
             supersedes = [supersedes]

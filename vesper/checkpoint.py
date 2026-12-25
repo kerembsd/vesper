@@ -396,7 +396,8 @@ def _prepare_threads(content, threads, session):
                         active = active[:opening] + title + lf
                 active_region = active[opening:] if opening is not None else active
                 existing_h3 = [ln for ln in active_region.splitlines() if ln.startswith("### ")]
-                if opening is not None and _is_newest_first(existing_h3):
+                order_items = existing_h3 or [ln for ln in active_region.splitlines() if ln.lstrip().startswith("- ")]
+                if opening is not None and _is_newest_first(order_items):
                     title, lf, section = active[opening:].partition("\n")
                     section_stripped = section.lstrip("\r\n")
                     content = (content[:body_start] + active[:opening] + title + (lf or newline)

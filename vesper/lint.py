@@ -958,11 +958,13 @@ def _generate_moc(vault_root, target_folder="knowledge", moc_filename="MOC.md"):
     # One snapshot: the MOC's own scope and visibility, the marker check and the final
     # replace all use exactly these bytes.
     from vesper.core_text import read_project_scopes
-    from vesper.frontmatter import parse, policy_local_only
+    from vesper.frontmatter import parse, policy_local_only, remote_allowed
+    policy_error = None
     try:
         local_only = policy_local_only(vault_root)
-    except ValueError:
+    except ValueError as exc:
         local_only = None
+        policy_error = exc
     scopes = read_project_scopes(vault_root) or {"folders": [], "shared_unscoped": False}
     snapshot = _snapshot(moc_path)
     moc_metadata = {}
@@ -984,6 +986,8 @@ def _generate_moc(vault_root, target_folder="knowledge", moc_filename="MOC.md"):
             moc_metadata, _ = parse(existing_text)
         except ValueError:
             raise ValueError(f"{moc_rel} frontmatter could not be read; it was left unchanged") from None
+    if policy_error is not None and remote_allowed(moc_metadata):
+        raise ValueError(f"remote policy (.vesper-remote.json) is invalid: {policy_error}") from policy_error
     moc_scope, moc_rank, moc_remote = _moc_reader(moc_metadata, moc_rel, scopes, local_only=local_only)
 
     withheld_paths = build_vault_index(vault_root)["withheld_by_rel"]
