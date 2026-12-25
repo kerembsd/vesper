@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    name: unittest (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.14"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unittest suite
+        env:
+          PYTHONUTF8: "1"
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v
+
+  release-smoke:
+    name: release-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build release archive and run clean-install smoke test
+        env:
+          PYTHONUTF8: "1"
+        run: python -B scripts/build_release.py --smoke-test
+
+  publish:
+    name: Publish GitHub Release
+    needs: [unittest, release-smoke]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify tag matches VERSION and build artifacts
+        id: build
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          BASE_TAG="${TAG#v}"
+          BASE_TAG_NO_PRE="${BASE_TAG%%-*}"
+          if [ "$BASE_TAG" != "$VERSION" ] && [ "$BASE_TAG_NO_PRE" != "$VERSION" ]; then
+            echo "Tag $TAG does not match VERSION ($VERSION)" >&2
+            exit 1
+          fi
+          python -B scripts/build_release.py --version "$BASE_TAG" --smoke-test
+          echo "version=$BASE_TAG" >> "$GITHUB_OUTPUT"
+          if echo "$TAG" | grep -qE -- '-(alpha|beta|rc)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.build.outputs.version }}"
+          PRERELEASE="${{ steps.build.outputs.prerelease }}"
+          EXTRA_ARGS=""
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_ARGS="--prerelease"
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/vesper-${VERSION}.zip" \
+            "dist/SHA256SUMS.txt" \
+            --title "Vesper ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            $EXTRA_ARGS

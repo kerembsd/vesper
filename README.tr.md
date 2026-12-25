@@ -1,142 +1,108 @@
 <p align="center"><img src="assets/vesper-banner.svg" alt="Vesper — Claude Code, Codex ve Antigravity için yerel Markdown hafızası" width="100%"></p>
 
-<p align="center"><a href="README.md">English</a> &middot; <strong>Türkçe</strong> &nbsp;|&nbsp; Python 3.11+ stdlib &nbsp;|&nbsp; Sıfır bağımlılık &nbsp;|&nbsp; <a href="LICENSE">MIT Lisansı</a></p>
+<p align="center">
+  <a href="README.md">English</a> &middot; <strong>Türkçe</strong>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="INSTALL.md">Kurulum</a> &middot;
+  <a href="BENCHMARKS.md">Ölçümler</a> &middot;
+  <a href="docs/MOBILE-INBOX.tr.md">Mobile Inbox</a> &middot;
+  <a href="https://github.com/kerembsd/vesper/releases">Sürümler</a>
+</p>
 
-Vesper, Claude Code, Codex ve Antigravity'ye düz Markdown dosyaları üzerine kurulu **yerel ve özel bir hafıza** kazandırır. Tüm notların kendi Obsidian kasanda kalır; istediğin zaman okuyup düzenleyebilirsin. Hesap açman gerekmez, gizli bulut eşitlemesi yoktur ve sen açıkça izin vermedikçe hiçbir veri bilgisayarından dışarı çıkmaz.
+Vesper, **Claude Code**, **Codex** ve **Antigravity** için düz Markdown dosyaları üzerine kurulu sade, yerel öncelikli bir hafızadır. Notların kendi Obsidian kasanda kalır, SQLite indeksi kasa dışında tutulur ve Vesper'i kaldırdığında kişisel dosyalarına dokunulmaz.
 
-## Neden Vesper?
+---
 
-- **Notların tamamen sana ait** — tek gerçek kaynak Markdown'dır. Vesper'i kaldırsan bile kişisel notlarına dokunulmaz.
-- **Sohbetler arası kopmayan hafıza** — tercihlerin, açık konuların, kararların ve öğrendiklerin yeni sohbetlere taşınır.
-- **Net gizlilik sınırı** — SQLite indeksi, önbellekler ve çalışma durumu kasa dışındaki ayrı `--state` klasöründe tutulur.
-- **Doğal kullanım** — Türkçe, İngilizce veya istediğin dilde yaz. Yerleşik Türkçe ve İngilizce kök/ek duyarlı arama ile notlarını kolayca bul.
+## Kurulum
 
-## Hızlı Başlangıç (Ajanınla Kur)
+Hedef kasa klasörünü Claude Code, Codex veya Antigravity içinde aç ve şu mesajı gönder:
 
-Vesper'i kurmak için terminal komutu ezberlemene gerek yok.
+> `https://github.com/kerembsd/vesper` — *Bu klasöre Vesper'i kur.*
 
-1. **Bir klasör aç veya oluştur** (örneğin boş bir Obsidian kasası).
-2. **Aşağıdaki bağlantıyı ajanına gönder** (Claude Code, Codex veya Antigravity):
-   > `https://github.com/kerembsd/vesper` — *Bu klasöre Vesper'i kur.*
-3. **Kısa tanışma sorularını yanıtla:** ajanın kurulumu tamamlar, çalışma tarzını öğrenmek için birkaç kısa soru sorar ve isteğe bağlı özellikleri seninle seçer.
-4. **Çalıştığını doğrula:** aynı klasörde **yeni bir sohbet aç** ve şunu sor:
-   > *"Ben kimim?"*
+Ajanın [INSTALL.md](INSTALL.md) protokolünü izler: resmi sürüm ZIP paketini ve SHA-256 özetini doğrular, `--plan` ile önizleme yapar, kurulum ve `sync --passages` çalıştırır, 3–5 isteğe bağlı tanışma sorusu sorar ve **yeni bir sohbette** *"Ben kimim ve benim hakkımda neleri hatırlıyorsun?"* sorusuyla kaynak göstererek doğrulatır.
 
-Ajan seni az önce paylaştığın bilgilerle hatırlıyorsa Vesper hazır demektir.
+**Python 3.11+** gerektirir. Sıfır harici paket. Otomatik güncelleyici yoktur.
 
-<details>
-<summary><strong>Ajanlar için kurulum protokolü (4 adım)</strong></summary>
+---
 
-Bir kullanıcı senden bu depodaki Vesper'i hedef bir klasöre kurmanı istediğinde:
+## Demo
 
-1. **Kasa dışından kur:** Depoyu hedef kasanın **dışına** indir (ör. geçici klasör veya `~/Projects/vesper`). `python3 -B install.py --vault <hedef-kasa> --state <kasa-dışı-state>` komutunu çalıştırıp ardından `(cd <hedef-kasa> && python3 vesper.py sync --passages)` ile ilk indeksi oluştur. Kullanıcıdan Python komutu çalıştırmasını isteme.
-2. **Hemen kalibre et:** Kurulum biter bitmez, `memory/Core.md` boş olduğu için kullanıcının dilinde 4–5 kısa soru sor (hitap/dil ve ana odak, eleme kriterleri, ton/kalite çıpaları, bilinen kör noktalar ve düşünme ortağı beklentisi). Yanıtları `memory/Core.md` dosyasına yazıp `python3 vesper.py sync` çalıştır.
-3. **Opsiyonel özellikleri sun:** Aşağıdaki isteğe bağlı özellikleri sade bir dille listele ve yalnızca kullanıcının seçtiklerini aç:
-   - *Temel:* **iPhone Mobile Inbox**, **Eski Sohbetlerden Hafıza Aktarımı** (`/vesper-import`), **Gizli Veri Filtresi** ve **Dış Kod Deposu Bağlama**.
-   - *Gelişmiş:* **Jev / Laya Danışmanı**, **Not Dili**, **Kişi Şablonu** ve **Oturum / Bağlam İnce Ayarları** (`parallel_sessions`, `context_dedupe`, `context_fill`, `chat_trace`).
-4. **Yeni sohbette doğrulama iste:** Kayıt ve senkronizasyon bitince kullanıcıya açıkça *"Şimdi yeni bir sohbet aç ve bana 'Ben kimim?' diye sor"* de.
+<p align="center"><img src="assets/demo-memory.gif" alt="Gerçek CLI demosu: tercihlerin memory/Core.md dosyasına kaydedilmesi, yerel indekslenmesi ve yeni sohbette kaynak gösterilerek hatırlanması" width="100%"></p>
 
-</details>
+*Geçici bir kasada çevrimdışı yakalanmış gerçek CLI çıktıları — uydurma AI yanıtı yoktur.*
 
-## Günlük Kullanım (Terminal Gerekmez)
+### Mobile Inbox *(isteğe bağlı, çevrimdışı simülasyon)*
 
-Kurulumdan sonra sohbet ekranında `/` yazarak veya doğrudan günlük dille istediğini söyleyebilirsin. Arka plandaki işlemleri ajanın senin yerine yürütür.
+<p align="center"><img src="assets/demo-mobile-inbox.gif" alt="Mobile Inbox çevrimdışı simülasyonu: yerel UTF-8 JSON kaydının aktarılması ve yerel indeks doğrulaması" width="100%"></p>
 
-| Komut (`/`) | Ne işe yarar? | Günlük dil örnekleri |
+*Yerel geçici klasörle yapılan çevrimdışı simülasyondur. Gerçek iPhone Kestirmeler + iCloud Drive eşitleme zamanlaması CI'da henüz doğrulanmadı; bkz. [docs/MOBILE-INBOX.tr.md](docs/MOBILE-INBOX.tr.md).*
+
+---
+
+## Mimari
+
+<p align="center"><img src="assets/vesper-architecture.svg" alt="Vesper mimari şeması: AI ajanları ve isteğe bağlı iPhone Mobile Inbox → yerel Markdown notları → kasa dışı SQLite indeks → ilgili bağlam → yeni sohbet" width="100%"></p>
+
+---
+
+## Özellikler
+
+| Özellik | Durum | Özet |
 |---|---|---|
-| `/vesper` | Kasada arama yapar, not ve görev oluşturur/günceller, oturum çıktısını kaydeder | *"Bu kararı not al"*, *"Kasada … ara"*, *"Görev ekle"* |
-| `/vesper-doctor` | İndeks, kancalar ve kasa sağlığını kontrol eder | *"Kasa sağlıklı mı?"*, *"Hafıza neden çalışmıyor?"* |
-| `/vesper-audit` | Hafızadaki bilgilerin kaynaklarla uyumlu olup olmadığını salt-okunur denetler | *"Hafızayı denetle"*, *"Bu not güncel mi?"* |
-| `/vesper-import` | ChatGPT, Claude veya Gemini'nin seni tanıdığı bilgileri Vesper'e taşır | *"ChatGPT'deki hafızamı aktar"* |
+| **Kalıcı Markdown hafızası** | Temel | Düz UTF-8 dosyaları (`memory/Core.md`, `Rules.md`, `Session.md`, `Threads.md`, `Journal.md`, `notes/`) tek gerçek kaynaktır |
+| **Üç istemci uyumu** | Temel | Claude Code, Codex ve Antigravity ile hook, `AGENTS.md` ve `CLAUDE.md` üzerinden çalışır |
+| **Otomatik bağlam ve hook** | Temel | İstemci hook onayından sonra oturum başlangıcında kaynak bağlantılı bağlam sağlar |
+| **Yerel arama ve çekimserlik** | Temel | SQLite FTS5 + EN/TR kök eşleştirme; eşleşen not yoksa sahte sonuç yerine boş döner |
+| **Görev, not ve receipt** | Temel | SHA-256 çakışma korumalı `note-read` / `note-edit` / `note-create` ve idempotent receipt kayıtları |
+| **Kişiselleştirme** | Temel | Kısa ve isteğe bağlı ilk tanışma soruları `memory/Core.md`'ye yazılır; mevcut hafızayı ezmez |
+| **Gizlilik ve görünürlük kapıları** | Temel | `public` / `internal` / `private` filtreleme, kasa dışı `--state` ve SHA-256 doğrulama |
+| **Deterministik UTC tarihler** | Temel | Çalışma zamanı tarafından üretilen `YYYY-MM-DDTHH:MM:SSZ` zaman damgaları |
+| **Slash becerileri (`/`)** | Temel | `/vesper`, `/vesper-doctor`, `/vesper-audit`, `/vesper-import` |
+| **Gizli Veri Filtresi** | Opsiyonel (kapalı) | Not yazılırken API anahtarı ve şifreleri maskeler veya engeller (`preferences --secret-filter on`) |
+| **Chat Memory Import** | Opsiyonel | `/vesper-import` ile ChatGPT, Claude veya Gemini'deki bağlamını rehberli soru-cevapla aktarır |
+| **Dış kod deposu bağlama** | Opsiyonel (kapalı) | Kaynak kodu kasa dışında tutar, bağlamı `vesper.py link` ile bağlar |
+| **Jev / Laya danışmanı** | Opsiyonel (kapalı) | İsteğe bağlı sıralama ve kaynak doğrulama danışmanı; kapalıyken sıfır yük |
+| **iPhone Mobile Inbox** | Opsiyonel (kapalı) | Çevrimdışı öncelikli iCloud Drive JSON aktarımı + macOS `launchd` ([rehber](docs/MOBILE-INBOX.tr.md)) |
 
-## İsteğe Bağlı Özellikler
+---
 
-Tüm opsiyonel özellikler **varsayılan olarak kapalıdır**. Kurulum sırasında veya daha sonra ajanına söyleyip istediğini açabilirsin.
+## Günlük Kullanım
 
-### Temel özellikler
-- **iPhone Mobile Inbox** — iPhone'da yazı veya sesli dikteyle çevrimdışı not al; Mac açıldığında iCloud Drive üzerinden otomatik olarak Vesper'e aktarılsın (sunucu ve API maliyeti yok). Ayrıntılar: [docs/MOBILE-INBOX.tr.md](docs/MOBILE-INBOX.tr.md).
-- **Eski Sohbetlerden Hafıza Aktarımı (`/vesper-import`)** — ChatGPT, Claude veya Gemini'deki bağlamını rehberli soru-cevap turlarıyla Vesper'e taşır.
-- **Gizli Veri Filtresi** — API anahtarı ve şifre gibi hassas verileri notlara yazılırken algılar ve maskeler veya engeller.
-- **Dış Kod Deposu Bağlama** — kaynak kodu kasa dışında tutarken projelerini Vesper'e bağlar; kararlar ve bağlam birlikte yürür.
+Kurulumdan sonra ajanında `/` yazarak veya doğrudan günlük dille konuşarak kullanabilirsin:
 
-### Gelişmiş özellikler
-- **Jev / Laya Danışmanı** — bağlam sıralama ve kaynak doğrulama için isteğe bağlı harici veya yerel (Laya) danışman. Kapalıyken hiçbir ek yük oluşturmaz.
-- **Not Dili** — kasanın ana dilini belirler; boş yerel aramalarda konu sözcüklerini çevirip yeniden aramayı önerir.
-- **Kişi Şablonu** — kişi notları için hazır `templates/person.md` şablonu ekler.
-- **Oturum / Bağlam İnce Ayarları** — `parallel_sessions` (paralel oturum uyarısı), `context_dedupe` (aynı oturumda tekrar bağlamı azaltma), `context_fill` (bağlam doluluk uyarısı) ve `chat_trace` (isteğe bağlı kısa konuşma izi; tam transkript saklanmaz).
+| Komut (`/`) | Ne işe yarar? | Örnekler |
+|---|---|---|
+| `/vesper` | Kasada arama yapar, not/görev yönetir, oturum çıktısı kaydeder | *"Bu kararı not al"*, *"Kasada … ara"* |
+| `/vesper-doctor` | İndeks, hook ve kasa sağlığını kontrol eder | *"Kasa sağlıklı mı?"*, *"Hook'lar neden çalışmıyor?"* |
+| `/vesper-audit` | Hafızadaki kayıtları kaynak dosyalarla salt-okunur karşılaştırır | *"Hafızayı denetle"*, *"Bu not güncel mi?"* |
+| `/vesper-import` | ChatGPT, Claude veya Gemini'nin seni tanıdığı bilgileri aktarır | *"ChatGPT'deki hafızamı aktar"* |
 
-## Kasa Düzeni
+---
 
-```text
-my-vault/
-├── AGENTS.md      # Ajan yönergeleri
-├── CLAUDE.md      # Claude Code giriş yönergeleri
-├── vesper.py      # Kasa CLI başlatıcısı (ajanlar ve gelişmiş kullanıcılar için)
-└── memory/
-    ├── Core.md    # Kimliğin ve çalışma tercihlerin
-    ├── Rules.md   # Her oturumda yüklenen ortak kurallar
-    ├── Session.md # Aktif oturum devir kartı
-    ├── Threads.md # Açık ve kapanan konular
-    └── Journal.md # Ortak gözlemler ve açık sorular
-```
+## Ölçümler
 
-- Notlar, kararlar ve günlük özetler `notes/`, `knowledge/` ve `daily/` klasörlerinde durur.
-- Çalışma kodu ve `/` becerileri `.claude/scripts/vesper/` ve `.agents/skills/` altında tutulur.
-- Kaynak kod ve Git depoları kasa dışında durur, bağlantı ile kasaya dahil edilir.
-- Vesper kaldırıldığında kullanıcı notlarına dokunulmaz.
+<p align="center"><img src="assets/vesper-benchmarks.svg" alt="Gerçek çevrimdışı ölçüm grafiği: arama, bağlam ve sync gecikmesi, doğruluk ve çekimserlik, Mobile Inbox maliyetleri" width="100%"></p>
+
+**Apple M5 · macOS 27.3.1 · Python 3.15.3 · commit `d9fd30c`** üzerinde ölçüldü. Tüm süreler tam Python süreç başlatma maliyetini içerir. Ayrıntılı tablolar ve yeniden çalıştırma komutları: [BENCHMARKS.md](BENCHMARKS.md).
+
+---
 
 ## Gizlilik ve Sınırlar
 
-- **Markdown yerelde kalır:** hesap, telemetri veya gizli bulut senkronizasyonu yoktur.
-- **Kesin `--state` ayrımı:** SQLite indeksi, önbellekler ve kayıtlar kasa dışında tutulur.
-- **Görünürlük ve güven kapıları:** tüm kayıtlar `public`, `internal` ve `private` görünürlüğünü, SHA-256 doğrulamasını ve gizli veri filtresini uygular. Kişisel Mobile Inbox notları varsayılan olarak `remote_allowed: false` ile saklanır.
+- **Vesper yerel saklar:** tüm Markdown notları kasanda, SQLite indeksi ve önbellekler kasa dışındaki `--state` klasöründe tutulur. Telemetri veya açık port yoktur.
+- **AI istemci sınırı:** bulut tabanlı bir istemci (Claude Code, Codex veya Antigravity) kullandığında, o istemci kendisine iletilen bağlamı kendi gizlilik ayarlarına göre işleyebilir.
+- **Secret Filter isteğe bağlıdır:** varsayılan olarak kapalıdır; otomatik maskeleme için `vesper.py preferences --secret-filter on` ile açabilirsin.
+- **Mobile Inbox isteğe bağlıdır:** iCloud Drive'da yalnızca `Vesper/Mobile Inbox` klasörü bulunur. Aktarılan notlar varsayılan olarak `visibility: "internal"` ve `remote_allowed: false` ile işaretlenir.
 
-<details>
-<summary><strong>Gelişmiş / Manuel CLI Referansı</strong></summary>
+---
 
-Python 3.11+ gerektirir. Komutlar aksi belirtilmedikçe kasa kökünden çalıştırılır. Etkileşimli terminallerde kısa metin (`NO_COLOR` destekli), otomasyon veya `--json` ile JSON döner.
+## Belgeler
 
-### Kurulum ve kaldırma
-
-```sh
-# Önizleme (dosya yazmaz)
-python3 -B install.py --vault /yol/kasa --state /yol/state --plan
-
-# Kasaya kur
-python3 -B install.py --vault /yol/kasa --state /yol/state
-
-# Arama indeksini ve pasaj önbelleğini oluştur
-(cd /yol/kasa && python3 vesper.py sync --passages)
-
-# Kullanıcı notlarına dokunmadan kaldır
-python3 -B install.py --vault /yol/kasa --state /yol/state --uninstall
-```
-
-### Temel CLI komutları
-
-| Komut | Görevi |
-|---|---|
-| `python3 vesper.py` (`doctor`, `health`) | Sağlık özeti (ayrıntı için `--verbose`, otomasyon için `--json`) |
-| `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama |
-| `python3 vesper.py sync [--search] [--passages]` | Markdown notlarını eşitler (`--search` / `--passages` önbelleği hazırlar) |
-| `python3 vesper.py context --harness <istemci> "..."` | Kaynak bağlantılı bağlam araması (`--no-sync` indekslemeyi atlar) |
-| `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı not işlemleri |
-| `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum çıktısı |
-| `python3 vesper.py companion-compact` | Eski `Session.md` ve `Threads.md` kayıtlarını `memory/Archive/` altına taşır |
-| `python3 vesper.py link / unlink / status` | Dış kod depolarını Gate üzerinden bağlar |
-| `python3 vesper.py recap --human` | Günlük özet (daha uzun aralık için `--days N`) |
-| `python3 vesper.py learn --review` | Bekleyen öğrenimleri inceler |
-| `python3 vesper.py preferences ...` | `secret_filter`, `--note-language`, `--person-template`, `--parallel-sessions`, `--context-dedupe`, `--context-fill` ayarları |
-| `python3 vesper.py jev status` | İsteğe bağlı Jev / Laya danışmanı (varsayılan kapalı) |
-| `python3 vesper.py mobile-inbox <action>` | İsteğe bağlı çevrimdışı iCloud Drive gelen kutusu ([docs/MOBILE-INBOX.tr.md](docs/MOBILE-INBOX.tr.md)) |
-
-Bağımsız salt-okunur arama:
-
-```sh
-python3 search/local_search.py --vault /yol/kasa "sorgu"
-```
-
-</details>
+- [INSTALL.md](INSTALL.md) — Resmi ajan kurulum rehberi, SHA-256 doğrulama, manuel CLI, güncelleme, yedek, kaldırma ve rollback.
+- [BENCHMARKS.md](BENCHMARKS.md) — Yeniden üretilebilir gecikme, doğruluk, çekimserlik ve Mobile Inbox ölçümleri.
+- [docs/MOBILE-INBOX.tr.md](docs/MOBILE-INBOX.tr.md) — Tam iPhone Kestirmeler kurulum ve aktarım rehberi ([English](docs/MOBILE-INBOX.md)).
+- [CHANGELOG.md](CHANGELOG.md) — SemVer politikası ve sürüm notları.
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 
 ## Lisans
 

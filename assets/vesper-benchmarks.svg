@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="100%" role="img" aria-label="Vesper benchmark results measured on Apple M5, macOS 27.3.1, Python 3.15.3, commit d9fd30c">
+  <!-- Background -->
+  <rect x="1" y="1" width="1118" height="338" rx="14" fill="#21211e" stroke="#3a3a35" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="40" y="38" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="2" fill="#d97757">BENCHMARKS (OFFLINE, SUBPROCESS MEDIANS)</text>
+  <text x="40" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="500" fill="#e8e5df">Real CLI timings including Python startup. Zero external models or API calls.</text>
+
+  <!-- Panel A: Retrieval & Sync Latency -->
+  <rect x="40" y="84" width="388" height="200" rx="10" fill="#1b1b18" stroke="#343430" stroke-width="1"/>
+  <text x="58" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#e8e5df">Search, Sync &amp; Context Latency (ms)</text>
+  <text x="58" y="127" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">lower is better · scale max 180 ms</text>
+
+  <!-- 100 notes -->
+  <text x="58" y="156" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">100 notes</text>
+  <rect x="140" y="145" width="70" height="10" rx="3" fill="#d97757"/>
+  <text x="216" y="154" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#e8e5df">52.7 ms search</text>
+  <rect x="140" y="159" width="88" height="10" rx="3" fill="#7a766d"/>
+  <text x="234" y="168" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#c7c3ba">66.4 ms context</text>
+  <rect x="140" y="173" width="84" height="10" rx="3" fill="#4f4d47"/>
+  <text x="230" y="182" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">63.0 ms sync</text>
+
+  <!-- 1,000 notes -->
+  <text x="58" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">1,000 notes</text>
+  <rect x="140" y="195" width="96" height="10" rx="3" fill="#d97757"/>
+  <text x="242" y="204" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#e8e5df">72.2 ms</text>
+  <rect x="140" y="209" width="125" height="10" rx="3" fill="#7a766d"/>
+  <text x="271" y="218" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#c7c3ba">94.2 ms</text>
+  <rect x="140" y="223" width="97" height="10" rx="3" fill="#4f4d47"/>
+  <text x="243" y="232" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">72.8 ms</text>
+
+  <!-- 3,000 notes -->
+  <text x="58" y="256" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">3,000 notes</text>
+  <rect x="140" y="245" width="151" height="10" rx="3" fill="#d97757"/>
+  <text x="297" y="254" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#e8e5df">113.7 ms</text>
+  <rect x="140" y="259" width="213" height="10" rx="3" fill="#7a766d"/>
+  <text x="359" y="268" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#c7c3ba">160.1 ms</text>
+  <rect x="140" y="273" width="127" height="10" rx="3" fill="#4f4d47"/>
+  <text x="273" y="282" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">95.6 ms</text>
+
+  <!-- Panel B: Accuracy & Abstention -->
+  <rect x="448" y="84" width="290" height="200" rx="10" fill="#1b1b18" stroke="#343430" stroke-width="1"/>
+  <text x="466" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#e8e5df">Retrieval &amp; Abstention</text>
+  <text x="466" y="127" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">curated EN/TR fixture (eval_accuracy.py)</text>
+
+  <text x="466" y="160" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">Top-1 accuracy (12 queries)</text>
+  <text x="466" y="186" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" font-weight="600" fill="#e8e5df">12 / 12</text>
+  <text x="562" y="184" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#d97757">100.0%</text>
+  <rect x="466" y="196" width="250" height="7" rx="3.5" fill="#d97757"/>
+
+  <text x="466" y="228" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">Out-of-vault abstention (6)</text>
+  <text x="466" y="254" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" font-weight="600" fill="#e8e5df">6 / 6</text>
+  <text x="536" y="252" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#d97757">0 false hits</text>
+  <rect x="466" y="264" width="250" height="7" rx="3.5" fill="#7a766d"/>
+
+  <!-- Panel C: Mobile Inbox (3,000-note inbox) -->
+  <rect x="758" y="84" width="322" height="200" rx="10" fill="#1b1b18" stroke="#343430" stroke-width="1"/>
+  <text x="776" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#e8e5df">Mobile Inbox (3,000-note inbox)</text>
+  <text x="776" y="127" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#a8a49c">offline temp dir · no iCloud network</text>
+
+  <text x="776" y="160" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">Disabled / Empty run</text>
+  <rect x="776" y="168" width="4" height="12" rx="2" fill="#4f4d47"/>
+  <text x="788" y="178" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#e8e5df">70.5 / 70.8 ms</text>
+
+  <text x="776" y="200" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">Unchanged 3,000-file scan</text>
+  <rect x="776" y="208" width="5" height="12" rx="2" fill="#7a766d"/>
+  <text x="789" y="218" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#e8e5df">78.5 ms</text>
+
+  <text x="776" y="240" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#c7c3ba">Incremental (+10 new) · Full batch (3,000)</text>
+  <rect x="776" y="248" width="24" height="10" rx="2" fill="#d97757"/>
+  <text x="808" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#e8e5df">1.33 s (+10 new)</text>
+  <rect x="776" y="263" width="236" height="10" rx="2" fill="#9c5a44"/>
+  <text x="1018" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#c7c3ba">13.3 s</text>
+
+  <!-- Footer metadata -->
+  <text x="40" y="314" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#a8a49c">Apple M5 · macOS-27.3.1-arm64 · Python 3.15.3 · SQLite FTS5 + EN/TR stemmer · commit d9fd30c · Details: BENCHMARKS.md</text>
+</svg>

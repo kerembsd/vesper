@@ -898,7 +898,7 @@ class MobileInboxTest(unittest.TestCase):
     def test_20_uninstall_disables_mobile_inbox_and_preserves_notes_and_ledger(self) -> None:
         from vesper import mobile_inbox
 
-        # Enable with plist placed inside HOME/Library/LaunchAgents (isolated by _clean_env).
+        # Enable with plist placed inside isolated LaunchAgents dir for cross-platform CI parity.
         en_proc = self._vesper(
             "mobile-inbox",
             "enable",
@@ -906,6 +906,8 @@ class MobileInboxTest(unittest.TestCase):
             str(self.inbox),
             "--settle-seconds",
             "2.0",
+            "--launch-agents-dir",
+            str(self.launch_agents),
             "--no-launchd",
             "--json",
         )

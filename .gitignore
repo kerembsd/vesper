@@ -17,3 +17,4 @@ venv/
 # Local runtime & build artifacts
 .vesper-note-write/
 release/
+dist/

@@ -36,3 +36,26 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python -B -m unittest discover -s tests -p "test_*.py" -v
+
+  release-smoke:
+    name: release-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build release archive and run clean-install smoke test
+        env:
+          PYTHONUTF8: "1"
+        run: python -B scripts/build_release.py --smoke-test
