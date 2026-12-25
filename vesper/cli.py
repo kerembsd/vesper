@@ -1858,7 +1858,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
                        help="Explicit range end, inclusive: YYYY-MM-DD covers that whole local day; without "
                             "--since there is no lower bound")
     recap.add_argument("--human", action="store_true",
-                       help="Plain-language Turkish daily summary (defaults to --days 1 unless specified)")
+                       help="Plain-language daily summary (defaults to --days 1 unless specified)")
     recap.set_defaults(usage_error=recap.error)  # cross-flag checks in main() report with recap's own usage
     journey = sub.add_parser("journey", help="Monthly counts of records with verifiable dates and sources; --write publishes a private aggregate page")
     journey.add_argument("--months", type=int, default=None,
@@ -2931,7 +2931,7 @@ def main(argv=None, return_result=False, outside_check=True):
                         raise
                     damaged.append(damaged_entry('memory.sqlite3', 'state', exc))
                     store = None
-            from vesper.projections import knowledge_freshness, check_instruction_conflicts
+            from vesper.projections import knowledge_freshness
             try:  # a recency report must never hide the rest of doctor, conflicts included
                 if store is None:
                     result['knowledge_freshness'] = knowledge_freshness(vault, None, now=time.time())
@@ -2940,7 +2940,6 @@ def main(argv=None, return_result=False, outside_check=True):
                         result['knowledge_freshness'] = knowledge_freshness(vault, db, now=time.time())
             except Exception as exc:
                 result['knowledge_freshness'] = {'status': 'unavailable', 'error': type(exc).__name__}
-            result['instruction_conflicts'] = check_instruction_conflicts(vault)
             result['skill_conflicts'] = health.get('sync', {}).get('skill_conflicts', [])
             # Entries beside the skills that this vault never owned. Information only.
             result['skill_unmanaged'] = health.get('sync', {}).get('skill_unmanaged', [])
@@ -3136,7 +3135,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 result['note_usage'] = usage.summarize_usage(state)
             except Exception as exc:
                 result['note_usage'] = {'status': 'unavailable', 'error': type(exc).__name__}
-            result['status'] = ('needs_attention' if effective_sync_status in ('conflict', 'degraded') or sync_warning_count > 0 or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
+            result['status'] = ('needs_attention' if effective_sync_status in ('conflict', 'degraded') or sync_warning_count > 0 or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result['hook-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
             if result['managed']['changed_files']:
                 result['status'] = 'needs_attention'
             if damaged:  # absent on a healthy install, so its JSON stays as before

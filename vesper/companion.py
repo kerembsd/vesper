@@ -12,7 +12,7 @@ import stat
 import sys
 import unicodedata
 from vesper.util import receipt_header
-from vesper.companion_meta import DEFAULT_DIRECTORY, FENCE, FOLD, FRONTMATTER, GLOBAL_RULE_SESSION_CAP, GLOBAL_RULE_SOFT_CAP, LIMITS, LIMIT_RANGE, MD_BREAK, MD_DEFINITION, MD_FENCE, MD_HEADING, MD_HTML, MD_HTML_ENDS, MD_ITEM, MD_QUOTE, MD_TAGS, NAMES, RULE, SCOPE_TAG, STARTERS, THREAD_CHECKPOINT_MARKER, _ACTIVE_THREADS, _CLOSED_THREADS, _LINE_START, _SCOPE_NAME, _between, _columns, _markdown_text, _visible, check_limits, companion_chars, count_rules, directory, enabled, fold, headings, read_limits, rule_scopes, scope_key, thread_section
+from vesper.companion_meta import DEFAULT_DIRECTORY, FENCE, FOLD, FRONTMATTER, GLOBAL_RULE_SESSION_CAP, GLOBAL_RULE_SOFT_CAP, LIMITS, LIMIT_RANGE, NAMES, RULE, SCOPE_TAG, STARTERS, THREAD_CHECKPOINT_MARKER, _ACTIVE_THREADS, _CLOSED_THREADS, _LINE_START, _SCOPE_NAME, _between, _columns, check_limits, companion_chars, count_rules, directory, enabled, fold, headings, read_limits, rule_scopes, scope_key, thread_section
 
 IDENTITY = {'Core.md'}
 FLOORS = {'Rules.md': .4, 'Session.md': .15, 'Threads.md': .12, 'Core.md': .08}
@@ -197,88 +197,6 @@ def fit_client(harness, text):
     """Last guard after client_budget: trim the tail until the client's own measure fits."""
     limit = CLIENT_TEXT_LIMITS.get(harness)
     return _fit_client_units(harness, text, limit[0]) if limit else text
-
-
-# Instruction filenames for diagnostic import discovery (#610), from the working
-# directory up to the vault root. File references are not evidence that a particular
-# client session loaded them; they must not suppress companion source text.
-INSTRUCTION_FILES = {'claude': ('CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md')}
-# Claude Code's own @import rule (checked against the 2.1 client): an "@" at the start of a
-# Markdown text run or after white space (JavaScript's \s); the path runs to the next white
-# space or backslash, "\ " is a space, "#" starts a fragment, and only a path starting with
-# "./", "~/", "/" or one of A-Z a-z 0-9 . _ - is imported, relative to the importing file,
-# at most four hops deep. Frontmatter, code, HTML blocks, comments and link targets are not
-# scanned. An import resolving outside the working directory waits for the user's one-time
-# approval, so only imports inside it count here. Wherever the Markdown is ambiguous the
-# scan counts nothing: a repeated source costs room, a dropped one costs the rules.
-JS_SPACE = '\t\n\v\f\r    -     　﻿'
-JS_SPACE_CHARS = ''.join(chr(c) for c in (9, 10, 11, 12, 13, 32, 0xa0, 0x1680, *range(0x2000, 0x200b),
-                                          0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff))
-IMPORT = re.compile('(?<![^' + JS_SPACE + '])@((?:[^' + JS_SPACE + '\\\\]|\\\\ )+)')
-IMPORT_START = re.compile(r'~/|/.|[A-Za-z0-9._-]', re.S)
-# Characters that start other inline Markdown (tags, links, code, emphasis) can end the
-# client's text run inside the path; \x00 marks text this scan left out.
-IMPORT_UNSURE = re.compile(r'[\x00<>\[\]`*]|(?<![^\W_])_|_(?![^\W_])')
-IMPORT_TYPES = ('', '.md', '.txt', '.text')  # read as text by the client, by extension
-IMPORT_SIZE = 4 * 1024 * 1024  # bytes: the client skips a larger instruction file
-IMPORT_HOPS = 4
-IMPORT_FILES = 64
-IMPORT_READ = 200000
-IMPORT_TOTAL = 400000  # characters read across all instruction files per session start
-# A GFM table delimiter row. The 2.1 client lexes without GFM, an older one with it, where
-# table cells are not scanned: a run holding a table counts no import.
-MD_TABLE = re.compile(r'(?m)^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$')
-
-
-
-
-
-
-
-
-
-
-def claude_import_paths(text):
-    """The @import paths Claude Code reads from one instruction file's text, a conservative
-    subset of its own parser: with the fragment cut and "\\ " unescaped, in file order."""
-    found, runs = [], {}
-    for run, block in _markdown_text(text):
-        runs.setdefault(run, []).append(block)
-    for blocks in runs.values():
-        if not any('@' in block for block in blocks):
-            continue
-        if any('|' in row and MD_TABLE.fullmatch(row) for block in blocks for row in block.split('\n')):
-            continue
-        for block in blocks:
-            shown, poison = _visible(block)
-            for match in IMPORT.finditer(shown):
-                target = match[1].split('#', 1)[0].replace('\\ ', ' ')
-                if not target or not IMPORT_START.match(target) or IMPORT_UNSURE.search(target):
-                    continue
-                target = target.strip(JS_SPACE_CHARS)
-                if target and target not in found:
-                    found.append(target)
-            if poison:
-                break  # a paragraph never crosses a blank line, but can cross these blocks
-    return found
-
-
-def file_key(path):
-    """One existing file through links and letter case; None when it cannot be read."""
-    try:
-        status = os.stat(path)
-        if status.st_ino:
-            return status.st_dev, status.st_ino
-        # A file system without file ids: compare the resolved spelling instead.
-        return unicodedata.normalize('NFC', str(Path(path).resolve(strict=True))).casefold()
-    except (OSError, RuntimeError, ValueError):
-        return None
-
-
-def _within(path, root):
-    parts = tuple(unicodedata.normalize('NFC', part) for part in Path(path).parts)
-    base = tuple(unicodedata.normalize('NFC', part) for part in Path(root).parts)
-    return parts[:len(base)] == base
 
 
 def size(path):

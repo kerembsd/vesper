@@ -442,6 +442,12 @@ class CliArchitectureTest(unittest.TestCase):
             "ingest-server",
             "_LEGACY_EXTERNAL_REASON_PREFIX",
             "_LEGACY_RELINK",
+            "soruldu",
+            "Soru sirasi",
+            "Kapı",
+            "check_instruction_conflicts",
+            "claude_import_paths",
+            "legacy_roots_covering",
         )
         offenders: list[str] = []
         for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):

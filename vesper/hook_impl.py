@@ -777,7 +777,7 @@ def enqueue_event(vault, state, payload, harness, observed=None, at=None, *, gra
         metadata['receipt_gate_off'] = True
     # Keep a bounded label and opaque identity, never the full project path.
     from vesper.bridge_paths import origin
-    # Only the bridge supplies a resolved Kapı grant. Native events derive their origin from cwd.
+    # Only the bridge supplies a resolved Gate grant. Native events derive their origin from cwd.
     project = grant_origin if grant_origin is not None else origin(payload, harness, vault)
     if project:
         metadata.update(project)
@@ -1849,8 +1849,8 @@ def main(*, grant_origin=None, gate=None):
                 if event == 'SessionStart' and hygiene['folder_questions']:
                     questions = folder_questions(vault, state)
                     if questions:
-                        # ASCII Turkish; a question is data for the agent, never exact user knowledge.
-                        notice += 'Soru sirasi (bilgi): ' + ' | '.join(questions) + '\n'
+                        # Plain ASCII English; a question is data for the agent, never exact user knowledge.
+                        notice += 'Folder questions (info): ' + ' | '.join(questions) + '\n'
                 elif event == 'PostToolUse':
                     if hygiene['promotion']:
                         touch_log(state, vault, payload)

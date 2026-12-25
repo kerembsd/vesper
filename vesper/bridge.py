@@ -821,7 +821,7 @@ def install_bridge(vault, state, harness, roots, events=None, context_chars=1500
         _check_snapshot(target, snapshot)
 
     gemini_path = None
-    if harness == 'antigravity' and roots:  # a Kapı-only install writes no GEMINI.md pointer
+    if harness == 'antigravity' and roots:  # a Gate-only install writes no GEMINI.md pointer
         gemini_path = update_gemini_md(home=home)
 
     result = {

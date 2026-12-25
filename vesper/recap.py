@@ -1,4 +1,4 @@
-"""Plain-language Turkish daily summary for `recap --human [--days N]`."""
+"""Plain-language daily summary for `recap --human [--days N]`."""
 from __future__ import annotations
 
 from datetime import date, datetime, timezone

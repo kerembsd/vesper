@@ -2013,8 +2013,3 @@ def knowledge_freshness(vault, db, now=None):
         'total_receipts': total_receipts,
         'latest_source': latest_source,
     }
-
-
-def check_instruction_conflicts(vault):
-    """Unused legacy hook kept as a no-op for doctor JSON shape stability."""
-    return []

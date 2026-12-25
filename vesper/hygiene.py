@@ -1,13 +1,13 @@
 """Local hygiene mechanisms adapted for Vesper.
 
 Reads files and directories only: no model call, no network. Writes are limited
-to the hook path the user opted into (soru cooldown markers and the touch log)
+to the hook path the user opted into (folder-question cooldown markers and the touch log)
 and to the settings file the CLI saves, all under the runtime state, never
 inside the vault. The word cap reports; it never splits or moves a file. The
 done-task sweep reports; Vesper stores record identity in the runtime database by
 source path, so moving a source out from under a record would orphan its
 history, which is why there is no automatic move here (automatic moves are kept opt-in
-because its vault has no index). Human lines are ASCII Turkish, matching the
+because its vault has no index). Human lines are plain ASCII English, matching the
 other modules.
 
 Opt-in per the #130 design decision: every hook signal is silent unless the
@@ -74,13 +74,13 @@ SKILL_OR_INDEX = re.compile(r'(?i)(skill\.md|index\.md|indeks\.md)$')
 # and "archive" are skipped too. Generic product names only: a personal
 # vault layout never enters the code; sensitive folder names are
 # covered by sensitive_excluded().
-SORU_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node_modules|raw|tmp|out|output|bin|'
+FOLDER_QUESTION_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node_modules|raw|tmp|out|output|bin|'
                             r'log|logs|scripts|tests|docs|templates?|sablon|sablonlar|attachments?|ekler|'
                             r'inbox|archives?|arsiv|arsivler)')
-# Kasa-class folders: personal or financial content that must never reach the
-# session context through the hygiene channels. Earlier vault layouts answered this with
-# a dedicated kasa/ folder its loader never opens; a Vesper vault has no such
-# folder, so the same guarantee is enforced by name and by finding: any
+# Sensitive folders: personal or financial content that must never reach the
+# session context through the hygiene channels. Earlier vault layouts used a
+# dedicated private folder the loader never opened; a Vesper vault has no such
+# hardcoded folder name, so the same guarantee is enforced by name and by finding: any
 # top-level folder whose name carries one of these words is skipped by every
 # scan here and reported in boundary() so the owner knows the guarantee is active.
 #
@@ -151,8 +151,8 @@ def _archive(name):
 
 def _skip_top_folder(name, companions):
     return (name.startswith('.') or name in CODE_DIRS or _nfc(name) in companions or sensitive_excluded(name) or
-            SORU_SKIP_DIRS.fullmatch(fold(name)) is not None or
-            any(SORU_SKIP_DIRS.fullmatch(word) for word in _name_words(name)))
+            FOLDER_QUESTION_SKIP_DIRS.fullmatch(fold(name)) is not None or
+            any(FOLDER_QUESTION_SKIP_DIRS.fullmatch(word) for word in _name_words(name)))
 
 
 def check_settings(value):
@@ -604,7 +604,7 @@ def folder_questions(vault, state, cooldown_days=14, limit=3):
     for name in roots:
         folder = vault / name
         newest = _shallow_newest(folder, cutoff)
-        stamp = state / 'soruldu' / (name + '.stamp')
+        stamp = state / 'folder-question-markers' / (name + '.stamp')
         if not newest or newest > cutoff:
             if newest:
                 try:
@@ -636,7 +636,7 @@ def folder_questions(vault, state, cooldown_days=14, limit=3):
 def touch_log(state, vault, payload):
     """Append touched-path lines for the promotion report; bounded single file.
 
-    Opt-in (promotion): the hook only calls this when the user turned the terfi
+    Opt-in (promotion): the hook only calls this when the user turned the promotion
     report on. PostToolUse only, paths inside the vault (Claude file_path or
     Codex apply_patch headers). Companion, sensitive, archive and machine
     folders are never logged. About 2000 lines: the oldest half is dropped
@@ -817,7 +817,7 @@ def closed_tasks(vault, days=30, limit=20, now=None):
     The status is read from the frontmatter only: Vesper itself writes JSON
     frontmatter (`"status": "done"`), Obsidian writes flat YAML, and a body line
     that happens to start with "status: done" is not a task status. Vesper keeps
-    source paths in the runtime database; a kapanis move would sever every
+    source paths in the runtime database; a closure move would sever every
     receipt ref and revision history, so nothing here moves or writes a file.
     Lists the oldest first.
     """

@@ -161,7 +161,7 @@ def _stored_vault(state, name):
 
 
 def owner_guard(vault, state):
-    """Refuse when this state's Kapı belongs to another vault that is still installed: a copied
+    """Refuse when this state's Gate belongs to another vault that is still installed: a copied
     vault that kept the state pin must not change the original's links, hooks or skill. A moved
     vault (the recorded folder is gone) passes."""
     for name in (REGISTRY, RECORD):
@@ -477,7 +477,7 @@ def link(vault, state, target=None, name=None, confirm=ask_window):
 
 
 def unlink(state, target=None, vault=None):
-    """Remove the Kapı grant that covers target (a folder inside a linked project, or the exact
+    """Remove the Gate grant that covers target (a folder inside a linked project, or the exact
     recorded path of a linked folder that no longer exists). No window: it only ever shares less.
     The result names which clients' global bridges were checked for other roots that still serve
     the folder; a client outside that check (another config folder) is not known."""
@@ -494,7 +494,7 @@ def unlink(state, target=None, vault=None):
             return current, None
         return [other for other in current if other is not chosen], chosen
     removed = _change_links(state, change, vault)
-    still, checked = legacy_roots_covering(state, folder)
+    still, checked = bridge_roots_covering(state, folder)
     result = {'status': 'unlinked' if removed else 'not_linked', 'folder': folder,
               'still_served_by': still, 'checked': checked}
     if removed:
@@ -502,7 +502,7 @@ def unlink(state, target=None, vault=None):
     return result
 
 
-def legacy_roots_covering(state, folder):
+def bridge_roots_covering(state, folder):
     """([(harness, root)], [checked harnesses]): --project-root folders of this vault's global
     bridges that cover folder, read only, from the client settings this environment names."""
     found, checked = [], []
@@ -556,7 +556,7 @@ def _hook_info(harness, state):
 
 
 def _runs_this_vault(info, vault):
-    """Every command of this bridge runs this vault's installed bridge (one that reads Kapı links)."""
+    """Every command of this bridge runs this vault's installed bridge (one that reads Gate links)."""
     expected = Path(_real(vault)) / '.claude' / 'scripts' / 'vesper_bridge.py'
     return bool(info['scripts']) and all(_same_place(_real(script), str(expected)) for script in info['scripts'])
 
@@ -584,7 +584,7 @@ def status(vault, state, target=None, everything=False):
         if chosen:
             here.update(root=chosen['root'], project=chosen['project'], summary=chosen['summary'])
         else:
-            here['still_served_by'], here['checked'] = legacy_roots_covering(state, folder)
+            here['still_served_by'], here['checked'] = bridge_roots_covering(state, folder)
     clients = {}
     for harness in HARNESSES:
         try:
@@ -599,7 +599,7 @@ def status(vault, state, target=None, everything=False):
             elif not isinstance(info, dict):
                 owner = 'unreadable'
             elif not _runs_this_vault(info, vault):
-                owner = 'other_script'  # e.g. installed from a source checkout: it never reads Kapı links
+                owner = 'other_script'  # e.g. installed from a source checkout: it never reads Gate links
         clients[harness] = owner
     return {'status': 'ok' if not problem else problem, 'count': len(links), 'links': rows, 'here': here,
             'clients': clients, 'skills': sorted(record.get('skills', {})), 'delivery': 'unknown'}
@@ -687,7 +687,7 @@ def install(vault, state, harnesses=None):
                         'Select one explicitly.')
     results = []
     with _Lock(state):
-        owner_guard(vault, state)  # a copied vault must not take over the original's Kapı
+        owner_guard(vault, state)  # a copied vault must not take over the original's Gate
         record = _read_record(state) or {'hooks': {}, 'profiles': {}, 'skills': {}}
         record['vault'] = str(vault)
         for harness in chosen:
@@ -721,14 +721,14 @@ def install(vault, state, harnesses=None):
                     row['hooks'] = 'unreadable'
                     continue
                 if harness in record['hooks'] and not info['roots']:
-                    try:  # its own Kapı hooks are rewritten: a moved vault or another Python
+                    try:  # its own Gate hooks are rewritten: a moved vault or another Python
                         bridge.install_bridge(vault, state, harness, [], gate=True)
                     except (OSError, ValueError) as exc:
                         row['hooks'], row['error'] = 'error', str(exc)[:200]
                         continue
                 elif not _runs_this_vault(info, vault):
                     # A bridge this state owns that runs another script (installed from a source
-                    # checkout or an older layout) never reads Kapı links: no skill that would promise it.
+                    # checkout or an older layout) never reads Gate links: no skill that would promise it.
                     row['hooks'] = 'other_script'
                     continue
                 row['hooks'] = 'kept'

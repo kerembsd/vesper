@@ -382,33 +382,6 @@ def index_exclusion_lines(report, pruned=False):
     return lines
 
 
-def index_exclude_arguments(names, windows=None):
-    """`--index-exclude-dir=NAME` arguments that pass every name exactly as it is when pasted.
-
-    One quoted word per name, value attached with "=" so a leading dash is never an option:
-    POSIX shells get shlex quoting (no $, backtick, quote or glob expansion), PowerShell (Windows,
-    where doctor suggests `py -3`) single quotes with every kind of single quote doubled. A name
-    index.json cannot hold (a control character, a slash, `.`/`..`, surrounding spaces) is left
-    out: no command can list it."""
-    import re
-    import shlex
-    windows = sys.platform == 'win32' if windows is None else windows
-    words = []
-    for name in names:
-        if (not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > 255
-                or '/' in name or '\\' in name or name in ('.', '..')
-                or any(unicodedata.category(ch) == 'Cc' or ch in _BIDI_CONTROLS for ch in name)):
-            continue
-        word = '--index-exclude-dir=' + name
-        if not windows:
-            words.append(shlex.quote(word))
-        elif re.fullmatch(r'[A-Za-z0-9_@%+=:,./-]+', word):
-            words.append(word)
-        else:
-            words.append("'" + re.sub('[\'\u2018\u2019\u201a\u201b]', lambda match: match.group(0) * 2, word) + "'")
-    return ' '.join(words)
-
-
 def env_override_lines(overrides):
     """Single-line summary of active allowlisted VESPER_* env overrides (#961)."""
     if not isinstance(overrides, dict) or not overrides:
@@ -526,8 +499,6 @@ def doctor_attention_count(result):
         count += 1
     count += len(result.get('managed', {}).get('changed_files', []))
     if result.get('skill_conflicts'):
-        count += 1
-    if result.get('instruction_conflicts'):
         count += 1
     if result.get('receipt_view_conflicts'):
         count += 1
@@ -908,8 +879,6 @@ def _doctor_actionable_lines(result, py_cmd):
     if result.get('skill_conflicts'):
         joined = ', '.join(plain_text(x) for x in result['skill_conflicts'])
         issues.append(f"Skill copies diverged: {joined}")
-    if result.get('instruction_conflicts'):
-        issues.append('Instruction file contains conflicting legacy wording → details: --verbose')
     if result.get('receipt_view_conflicts'):
         issues.append(f"Receipt view conflict → {py_cmd} vesper.py sync --recover-views")
     if result.get('exclusions_error'):
@@ -1723,12 +1692,6 @@ def _extract_leading_command_and_args(argv):
             continue
         return arg, argv[i + 1:], False
     return None, [], can_default
-
-
-def _scan_leading_argv(argv):
-    """Scan leading global options before the subcommand (#955)."""
-    cmd, _, can_default = _extract_leading_command_and_args(argv)
-    return cmd, can_default
 
 
 def _replace_command_token(argv, old_cmd, new_cmd):

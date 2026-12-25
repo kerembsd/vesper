@@ -265,6 +265,36 @@ class VesperLayoutTest(unittest.TestCase):
         self.assertEqual(sync_res.returncode, 0, sync_res.stderr or sync_res.stdout)
         self.assertEqual(soul.read_text(encoding="utf-8"), soul_text)
 
+    def test_folder_question_markers_doctor_and_gate_roots(self) -> None:
+        import os
+        import time
+        from vesper import gate, hygiene
+
+        quiet_dir = self.vault / "Reading"
+        quiet_dir.mkdir(parents=True, exist_ok=True)
+        old_ts = time.time() - (60 * 86400)
+        os.utime(quiet_dir, (old_ts, old_ts))
+
+        questions = hygiene.folder_questions(self.vault, self.state, cooldown_days=30)
+        self.assertEqual(len(questions), 1)
+        self.assertTrue((self.state / "folder-question-markers" / "Reading.stamp").is_file())
+        self.assertFalse((self.state / "soruldu").exists())
+
+        self._install()
+        doctor = _run(
+            [sys.executable, "-B", str(self.vault / "vesper.py"), "doctor", "--json"],
+            cwd=self.vault,
+            env=self.env,
+        )
+        self.assertEqual(doctor.returncode, 0, doctor.stderr or doctor.stdout)
+        doctor_data = json.loads(doctor.stdout)
+        self.assertNotIn("instruction_conflicts", doctor_data)
+
+        found, checked = gate.bridge_roots_covering(self.state, str(self.vault))
+        self.assertIsInstance(found, list)
+        self.assertIsInstance(checked, list)
+        self.assertFalse(hasattr(gate, "legacy_roots_covering"))
+
 
 if __name__ == "__main__":
     unittest.main()
