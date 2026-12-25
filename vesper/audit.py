@@ -669,7 +669,30 @@ def audit_memory(
         raise ValueError("audit target is retired by supersedes")
     _resolve_links(pool)
 
-    findings = []
+    import heapq
+
+    # Keep only the top-k findings in memory: status contradictions first, then highest overlap,
+    # preserving discovery order on ties.
+    type_priority = {'status_contradiction': 0, 'near_duplicate': 1, 'substantial_overlap': 2}
+    findings_heap = []
+    finding_seq = 0
+
+    def _record_finding(finding: dict) -> None:
+        nonlocal finding_seq
+        if limit == 0:
+            return
+        entry = (
+            -type_priority.get(finding['type'], 3),
+            finding['overlap'],
+            -finding_seq,
+            finding,
+        )
+        finding_seq += 1
+        if len(findings_heap) < limit:
+            heapq.heappush(findings_heap, entry)
+        elif entry > findings_heap[0]:
+            heapq.heapreplace(findings_heap, entry)
+
     pairs_compared = 0
     linked_pairs_skipped = 0
     template_pairs_skipped = 0
@@ -685,7 +708,7 @@ def audit_memory(
             elif f is _TEMPLATE_PAIR:
                 template_pairs_skipped += 1
             elif f:
-                findings.append(f)
+                _record_finding(f)
     else:
         # Inverted index for fast candidate selection
         token_to_cand = {}
@@ -693,7 +716,6 @@ def audit_memory(
             for t in c['tokens']:
                 token_to_cand.setdefault(t, []).append(idx)
 
-        evaluated_pairs = set()
         for i, c in enumerate(candidates):
             shared_with = Counter()
             for t in c['tokens']:
@@ -702,22 +724,19 @@ def audit_memory(
                         shared_with[j] += 1
             for j, count in shared_with.items():
                 if count >= min_shared:
-                    pair_key = (i, j)
-                    if pair_key not in evaluated_pairs:
-                        evaluated_pairs.add(pair_key)
-                        pairs_compared += 1
-                        f = _evaluate_pair(candidates[i], candidates[j], threshold=threshold, min_shared=min_shared)
-                        if f is _LINKED_PAIR:
-                            linked_pairs_skipped += 1
-                        elif f is _TEMPLATE_PAIR:
-                            template_pairs_skipped += 1
-                        elif f:
-                            findings.append(f)
+                    pairs_compared += 1
+                    f = _evaluate_pair(candidates[i], candidates[j], threshold=threshold, min_shared=min_shared)
+                    if f is _LINKED_PAIR:
+                        linked_pairs_skipped += 1
+                    elif f is _TEMPLATE_PAIR:
+                        template_pairs_skipped += 1
+                    elif f:
+                        _record_finding(f)
 
-    # Sort findings: status contradictions first, then highest overlap
-    type_priority = {'status_contradiction': 0, 'near_duplicate': 1, 'substantial_overlap': 2}
-    findings.sort(key=lambda item: (type_priority.get(item['type'], 3), -item['overlap']))
-    findings = findings[:limit]
+    findings = [
+        entry[3]
+        for entry in sorted(findings_heap, key=lambda item: (-item[0], -item[1], -item[2]))
+    ]
 
     return {
         'schema': 1,

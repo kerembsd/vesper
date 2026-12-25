@@ -977,7 +977,7 @@ def context_for(store, harness, query, project=None, audience="internal", status
     if isinstance(statuses, str):
         statuses = [statuses]
     config = settings(store.state_dir)
-    records = store._records()
+    records = store._query_records(project) if project else store._records()
     eligible, stale_count = store._eligible(audience, project, records=records)
     superseded = store._superseded_ids(records)
     candidates = pool(store, eligible, statuses, config["exclude"], superseded=superseded,

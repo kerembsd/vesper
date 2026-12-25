@@ -130,30 +130,52 @@ class MemoryStore:
             return self._context_for(harness, query, write_passages=write_passages, **kwargs)
 
     def _verify_delivered(self, result):
-        """Cryptographically verify the final top-K delivered sources (handles stat-cache fast-path)."""
+        """Validate each delivered row against the source from the same packing pass.
+
+        List rows intentionally omit hashes. Always use the paired full source
+        for them, and keep the public and internal projections aligned.
+        """
         records = result.get("records") if isinstance(result, dict) else None
         if not records:
             return result
-        kept = []
-        dropped = 0
-        for row in records:
-            src = row.get("source")
-            expected = row.get("source_sha256")
-            if not src or not expected:
-                kept.append(row)
+        sources = getattr(result, 'sources', None) or records
+        indices = []
+        for i, row in enumerate(records):
+            if i >= len(sources):
+                continue
+            source = sources[i]
+            path, expected = source.get("source"), source.get("source_sha256")
+            if (not path or not expected or row.get("source") != path or row.get("id") != source.get("id")
+                    or row.get("source_sha256", expected) != expected):
                 continue
             try:
-                self._source(src)
-                actual = hashlib.sha256((self.vault_root / src).read_bytes()).hexdigest()
-                if actual == expected:
-                    kept.append(row)
-                else:
-                    dropped += 1
+                self._source(path)
+                if hashlib.sha256((self.vault_root / path).read_bytes()).hexdigest() == expected:
+                    indices.append(i)
             except (ValueError, OSError):
-                dropped += 1
-        if dropped:
-            result["records"] = kept
-            result["stale_count"] = result.get("stale_count", 0) + dropped
+                continue
+        if len(indices) == len(records):
+            return result
+
+        kept = [records[i] for i in indices]
+        ids = {row["id"] for row in kept}
+        result.update(records=kept, abstained=not kept,
+                      stale_count=result.get("stale_count", 0) + len(records) - len(kept),
+                      truncated=bool(result.get("omitted_count") or any(r.get("text_truncated") for r in kept)))
+        if "citations" in result:
+            result["citations"] = [{"id": r["id"], "source": r["source"]} for r in kept]
+        result["used_chars"] = sum(len(_json(r)) for r in kept + result.get("citations", []))
+        for key in ("sources", "scores"):
+            values = getattr(result, key, None)
+            if values is not None:
+                setattr(result, key, tuple(values[i] for i in indices))
+        for key in ("evidence", "wider", "extensions", "query"):
+            mapping = getattr(result, key, None)
+            if isinstance(mapping, dict):
+                setattr(result, key, {k: v for k, v in mapping.items() if k in ids})
+        # Corrections are derived from delivered text and could refer to a removed row.
+        for key in ("corrected_terms", "also_corrected_terms", "query_corrections", "also_query_corrections"):
+            result.pop(key, None)
         return result
 
     def _context_for(self, harness, query, *, write_passages=True, **kwargs):
@@ -323,6 +345,14 @@ class MemoryStore:
             record["revision"] = expected_revision + 1
             record = self._validate(record)
             db.execute("UPDATE records SET payload=? WHERE id=?", (_json(record), id))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_docs'").fetchone():
+                from vesper.search_index import invalidate
+                invalidate(db, {id})
+            if "visibility" in changes or "trust" in changes:
+                try:
+                    (self.state_dir / "token-counts.json").unlink(missing_ok=True)
+                except OSError:
+                    pass  # This optional cache does not authorize reads.
             db.execute("INSERT INTO events(event_type,record_id,revision,record) VALUES ('update',?,?,?)", (id, record["revision"], _json(record)))
         return record
 
@@ -467,8 +497,20 @@ class MemoryStore:
         wanted = set(source_names)
         with self._connect() as db:
             try:
-                owned = db.execute("SELECT id, source FROM markdown_sources").fetchall()
-                total_rows = db.execute("SELECT count(*) FROM records").fetchone()[0]
+                db.execute("BEGIN")
+                from vesper.learning import _verified_map
+                if (isinstance(source_directory, str) and len(wanted) <= 128
+                        and _verified_map(db)):
+                    # Companion openings know the exact directory. Use the
+                    # existing markdown_source_lookup index in this snapshot.
+                    paths = [(Path(source_directory) / name).as_posix() for name in wanted]
+                    marks = ",".join("?" * len(paths))
+                    owned = db.execute("SELECT id, source FROM markdown_sources WHERE source IN ("
+                                       + marks + ")", paths).fetchall() if paths else []
+                    total_rows = len(owned)
+                else:
+                    owned = db.execute("SELECT id, source FROM markdown_sources").fetchall()
+                    total_rows = db.execute("SELECT count(*) FROM records").fetchone()[0]
             except sqlite3.OperationalError:
                 owned = None  # a store that never synced Markdown has no ownership table
                 total_rows = None
@@ -651,7 +693,8 @@ class MemoryStore:
 
     def _weighted_rank(self, ranked, terms, term_counts, name_scores=None, today=None, allowed_statuses=None,
                        factors=None, task_field_matches_only=frozenset(), *, due_tiebreak=False,
-                       link_terms=frozenset(), dotted_scores=None, guess_weights=None, day_hits=()):
+                       link_terms=frozenset(), dotted_scores=None, guess_weights=None, day_hits=(),
+                       background=(0, 0)):
         """Order without dropping anything: Okapi BM25 over stem counts, no thresholds.
 
         A raw shared-term count favours whichever note has the largest vocabulary, so one long
@@ -662,9 +705,11 @@ class MemoryStore:
         and closed-task adjustments keep their size, so a negative weight is never raised.
         In explicit topic searches, due tasks break ties without changing the score.
         """
-        total = len(term_counts)
+        # The term index skips only rows with zero hits. They still contribute
+        # to corpus size and average document length, hence BM25 normalisation.
+        total = len(term_counts) + background[0]
         lengths = {rid: sum(counts.values()) for rid, counts in term_counts.items()}
-        average = sum(lengths.values()) / total if total else 0
+        average = (sum(lengths.values()) + background[1]) / total if total else 0
         # Compute idf once per term, including its share of a spelling guess.
         term_weights = {}
         for term in terms:
@@ -803,6 +848,31 @@ class MemoryStore:
     # matching block (#83, vesper.passage). An empty passage result is an answer.
     STRICT_PASSAGES = True
 
+    def _query_records(self, project):
+        """Avoid decoding unrelated payloads in a simple project.
+
+        A certified flat map excludes cross-project supersession. Mapped
+        folders, older databases and arbitrary ingests retain the full path.
+        SQL only narrows candidates; _eligible rechecks every actual grant.
+        """
+        if isinstance(project, str) and project and read_project_scopes(self.vault_root) is None:
+            from vesper.learning import _verified_map
+            with self._connect() as db:
+                db.execute("BEGIN")
+                if _verified_map(db) == "independent":
+                    try:
+                        rows = db.execute(
+                            "SELECT payload FROM records WHERE json_extract(payload,'$.project')=? "
+                            "OR json_type(payload,'$.workspace_readers') IS NOT NULL ORDER BY id", (project,))
+                        result = []
+                        for payload, in rows:
+                            _check_deadline()
+                            result.append(json.loads(payload))
+                        return result
+                    except sqlite3.OperationalError:
+                        pass  # Older SQLite without JSON functions.
+        return self._records()
+
     def _records(self):
         with self._connect() as db:
             rows = []
@@ -881,7 +951,7 @@ class MemoryStore:
                     and os.name == "posix" and not src.startswith("/") and "\\" not in src
                     and not {"", ".", ".."}.intersection(src.split("/"))):
                 cached = stat_cache.get(src)
-                if cached is not None:
+                if isinstance(cached, list) and len(cached) == 5:
                     parent_key = src.rsplit("/", 1)[0] if "/" in src else ""
                     dir_ok = safe_dirs.get(parent_key)
                     if dir_ok is None:
@@ -904,7 +974,9 @@ class MemoryStore:
                             if (stat.S_ISREG(st.st_mode)
                                     and cached[0] == st.st_mtime_ns
                                     and cached[1] == st.st_size
-                                    and cached[2] == expected_sha):
+                                    and cached[2] == expected_sha
+                                    and cached[3] == st.st_ctime_ns
+                                    and cached[4] == st.st_ino):
                                 eligible.append(record)
                                 continue
                         except OSError:
@@ -928,7 +1000,7 @@ class MemoryStore:
                     stale_count += 1
                     continue
                 if stat_cache is not None and st is not None and isinstance(src, str) and stat.S_ISREG(st.st_mode):
-                    stat_cache[src] = [st.st_mtime_ns, st.st_size, actual]
+                    stat_cache[src] = [st.st_mtime_ns, st.st_size, actual, st.st_ctime_ns, st.st_ino]
                     cache_dirty = True
             except (ValueError, OSError):
                 stale_count += 1
@@ -969,7 +1041,7 @@ class MemoryStore:
             raise ValueError("term_dictionary requires explicit non-strict local context")
         _check_deadline()
         if _verified is None:
-            records = self._records()
+            records = self._query_records(project)
             eligible, stale_count = self._eligible(audience, project, records=records)
             superseded = self._superseded_ids(records)
         else:
@@ -1104,33 +1176,17 @@ class MemoryStore:
         task_counts_without_fields = {}
         name_scores = {}
         methods = {}
+        from vesper.search_index import narrow, search_text
+        background = (0, 0)
+        if (explicit and not strict and not snapshot and not compounds and not dictionary
+                and not near_name and not dictation and not any(_short_root(term) for term in terms)):
+            scanned, background = narrow(self, scanned, terms)
         if terms and count_cache is None:
             count_cache = _CountCache(self.state_dir)
         for record in scanned:
             _check_deadline()
-            # Aliases are source metadata, never a shortcut around eligibility gates.
-            aliases = record.get("aliases", [])
-            aliases = aliases if isinstance(aliases, list) else []
-            alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
             name_score = self._name_match_score(record, terms)
-            # A filename is a salience signal only for an actual topical name match.
-            # Unrelated/generic stems must not widen candidates or dilute BM25 lengths.
-            source_stem = (Path(record.get("source", "")).stem.replace("-", " ").replace("_", " ")
-                           if name_score else "")
-            # Without a query term no count can score or reorder a record (snapshots, scoped
-            # listings, the advisor's eligibility pass), so the note text is not tokenised.
-            title_text = str(record.get("title", ""))
-            title_terms = _tokens(title_text) if terms else set()
-            if title_terms and title_terms <= _STOCK_RULE_TITLE_TERMS:
-                # The stock heading alone is not a lexical topic (#811).
-                # Preserve actual rule mentions, scoped names and aliases.
-                title_text = ""
-            search_body = record["text"]
-            if terms and _fold(Path(record["source"]).stem) in ("kural", "kurallar"):
-                # The stock Markdown section label is structure, not body evidence.
-                search_body = _STOCK_RULE_HEADING.sub("", search_body)
-            counts = (count_cache.counts(search_body + " " + _json(record["facts"]) + " " + title_text + " " + alias_text + " " + source_stem)
-                      if terms else Counter())
+            counts = count_cache.counts(search_text(record, bool(name_score))) if terms else Counter()
             if terms and explicit and not strict and not snapshot and _is_task(record):
                 fields = " ".join(record[key] for key in TASK_SEARCH_FIELDS
                                   if isinstance(record.get(key), str))
@@ -1230,7 +1286,7 @@ class MemoryStore:
                                          today=today, allowed_statuses=allowed_statuses, factors=factors,
                                          task_field_matches_only=field_only, due_tiebreak=due_tiebreak,
                                          link_terms=link_terms, dotted_scores=dotted_scores,
-                                         guess_weights=guesses, day_hits=days)
+                                         guess_weights=guesses, day_hits=days, background=background)
             if expanded:
                 # Synonym-only notes never outrank or reorder a direct match: they follow it.
                 direct = {record["id"] for _, record in ranked}

@@ -26,6 +26,7 @@ _CONFIG_FILES = (
     ".vesper-note-language.json",
     ".vesper-exclusions.json",
     ".vesper-remote.json",
+    ".vesper-daily-layout.json",
 )
 _STATE_CONFIG_FILES = (
     "index.json",
@@ -51,9 +52,16 @@ def _mix64(data: bytes) -> int:
     return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
 
 
-def vault_signature(vault: Path | str, state: Path | str | None = None) -> dict:
+def vault_signature(vault: Path | str, state: Path | str | None = None, *, not_after_ns=None) -> dict:
     """Fast (~0.5-1 ms) directory signature of Markdown files and vault settings via os.scandir."""
     root = os.fspath(Path(vault).resolve())
+
+    def check_time(st):
+        # A change between scanning the vault and signing it must trigger
+        # another scan, even when the edit preserved size and mtime.
+        if not_after_ns is not None and max(st.st_mtime_ns, st.st_ctime_ns) > not_after_ns:
+            raise OSError("vault changed during sync")
+
     md_count = 0
     md_size = 0
     md_xor = 0
@@ -63,57 +71,48 @@ def vault_signature(vault: Path | str, state: Path | str | None = None) -> dict:
     stack = [("", root)]
     while stack:
         rel_dir, cur_dir = stack.pop()
-        try:
-            st_dir = os.lstat(cur_dir)
-        except OSError:
-            continue
+        st_dir = os.lstat(cur_dir)
+        check_time(st_dir)
         if stat.S_ISLNK(st_dir.st_mode):
             continue
         dir_count += 1
         dir_xor ^= _mix64(f"D:{rel_dir}:{st_dir.st_mtime_ns}".encode("utf-8", "surrogateescape"))
-        try:
-            with os.scandir(cur_dir) as it:
-                for entry in it:
-                    name = entry.name
-                    if entry.is_dir(follow_symlinks=False):
-                        if name in _SKIP_DIRS or name.startswith("."):
-                            continue
-                        child_rel = f"{rel_dir}/{name}" if rel_dir else name
-                        stack.append((child_rel, entry.path))
-                    elif name.endswith(".md"):
-                        try:
-                            st = entry.stat(follow_symlinks=False)
-                        except OSError:
-                            continue
-                        md_count += 1
-                        md_size += st.st_size
-                        h = _mix64(f"F:{rel_dir}/{name}:{st.st_size}:{st.st_mtime_ns}:{st.st_mode}".encode("utf-8", "surrogateescape"))
-                        md_xor ^= h
-                        md_sum = (md_sum + h) & 0xFFFFFFFFFFFFFFFF
-        except OSError:
-            continue
+        with os.scandir(cur_dir) as it:
+            for entry in it:
+                name = entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    if name in _SKIP_DIRS or name.startswith("."):
+                        continue
+                    child_rel = f"{rel_dir}/{name}" if rel_dir else name
+                    stack.append((child_rel, entry.path))
+                elif name.casefold().endswith(".md"):
+                    st = entry.stat(follow_symlinks=False)
+                    check_time(st)
+                    md_count += 1
+                    md_size += st.st_size
+                    h = _mix64(f"F:{rel_dir}/{name}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}:{st.st_mode}".encode("utf-8", "surrogateescape"))
+                    md_xor ^= h
+                    md_sum = (md_sum + h) & 0xFFFFFFFFFFFFFFFF
 
     cfg_xor = 0
     for name in _CONFIG_FILES:
         p = os.path.join(root, name)
         try:
             st = os.lstat(p)
-            cfg_xor ^= _mix64(f"C:{name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            check_time(st)
+            cfg_xor ^= _mix64(f"C:{name}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}".encode("utf-8"))
         except FileNotFoundError:
             pass
-        except OSError:
-            cfg_xor ^= 1
     if state is not None:
         state_root = os.fspath(Path(state).resolve())
         for name in _STATE_CONFIG_FILES:
             p = os.path.join(state_root, name)
             try:
                 st = os.lstat(p)
-                cfg_xor ^= _mix64(f"SC:{name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+                check_time(st)
+                cfg_xor ^= _mix64(f"SC:{name}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}".encode("utf-8"))
             except FileNotFoundError:
                 pass
-            except OSError:
-                cfg_xor ^= 1
 
     return {
         "schema": 1,
@@ -127,9 +126,9 @@ def vault_signature(vault: Path | str, state: Path | str | None = None) -> dict:
     }
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _atomic_write_json(path: Path, data: dict) -> bool:
     if path.is_symlink():
-        return
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = (json.dumps(data, separators=(",", ":")) + "\n").encode("utf-8")
     fd, tmp = tempfile.mkstemp(prefix=".vesper-fp-", dir=path.parent)
@@ -137,34 +136,54 @@ def _atomic_write_json(path: Path, data: dict) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
         os.replace(tmp, path)
+        return True
     except OSError:
         try:
             os.unlink(tmp)
         except OSError:
             pass
+        return False
 
 
-def save_vault_signature(vault: Path | str, state: Path | str) -> None:
-    """Persist the current clean vault signature in state/vault-sig.json."""
+def _invalidate_vault_signature(state_path: Path) -> None:
+    sig_path = state_path / VAULT_SIG_FILE
     try:
-        state_path = Path(state)
-        if state_path.is_symlink() or not state_path.is_dir():
-            return
-        sig = vault_signature(vault, state_path)
-        sig["saved_at"] = time.time()
-        _atomic_write_json(state_path / VAULT_SIG_FILE, sig)
+        if not sig_path.is_symlink():
+            sig_path.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def save_vault_signature(vault: Path | str, state: Path | str, *, not_after_ns=None) -> bool:
+    """Persist the current clean vault signature in state/vault-sig.json."""
+    state_path = Path(state)
+    try:
+        if state_path.is_symlink() or not state_path.is_dir():
+            return False
+        sig = vault_signature(vault, state_path, not_after_ns=not_after_ns)
+        sig["saved_at"] = time.time()
+        if not _atomic_write_json(state_path / VAULT_SIG_FILE, sig):
+            _invalidate_vault_signature(state_path)
+            return False
+        return True
+    except OSError:
+        _invalidate_vault_signature(state_path)
+        return False
 
 
 def vault_is_clean(vault: Path | str, state: Path | str, *, max_age: float = 300.0) -> bool:
     """True when memory.sqlite3 exists, no hook-error is pending, and vault_signature matches."""
     try:
         state_path = Path(state)
+        if state_path.is_symlink() or not state_path.is_dir():
+            return False
         if not (state_path / "memory.sqlite3").is_file():
             return False
-        if (state_path / "hook-error.json").exists():
+        try:
+            os.lstat(state_path / "hook-error.json")
             return False
+        except FileNotFoundError:
+            pass
         sig_path = state_path / VAULT_SIG_FILE
         if sig_path.is_symlink() or not sig_path.is_file():
             return False
@@ -172,7 +191,13 @@ def vault_is_clean(vault: Path | str, state: Path | str, *, max_age: float = 300
         if not isinstance(saved, dict) or saved.get("schema") != 1:
             return False
         saved_at = saved.get("saved_at")
-        if not isinstance(saved_at, (int, float)) or (time.time() - saved_at) > max_age:
+        if (
+            not isinstance(saved_at, (int, float))
+            or isinstance(saved_at, bool)
+            or saved_at != saved_at
+            or abs(saved_at) == float("inf")
+            or not 0 <= time.time() - saved_at <= max_age
+        ):
             return False
         cur = vault_signature(vault, state_path)
         return all(saved.get(k) == cur[k] for k in ("md_count", "md_size", "md_xor", "md_sum", "dir_count", "dir_xor", "cfg_xor"))
@@ -181,13 +206,13 @@ def vault_is_clean(vault: Path | str, state: Path | str, *, max_age: float = 300
 
 
 def load_stat_cache(state: Path | str) -> dict:
-    """Load {rel_source: [mtime_ns, st_size, sha256]} fast stat cache from state."""
+    """Load {rel_source: [mtime_ns, size, sha256, ctime_ns, inode]} from state."""
     try:
         p = Path(state) / STAT_CACHE_FILE
         if p.is_symlink() or not p.is_file():
             return {}
         data = json.loads(p.read_text(encoding="utf-8"))
-        entries = data.get("entries") if isinstance(data, dict) and data.get("schema") == 1 else None
+        entries = data.get("entries") if isinstance(data, dict) and data.get("schema") == 2 else None
         return entries if isinstance(entries, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}
@@ -199,7 +224,7 @@ def save_stat_cache(state: Path | str, entries: dict) -> None:
         state_path = Path(state)
         if state_path.is_symlink() or not state_path.is_dir():
             return
-        _atomic_write_json(state_path / STAT_CACHE_FILE, {"schema": 1, "entries": entries})
+        _atomic_write_json(state_path / STAT_CACHE_FILE, {"schema": 2, "entries": entries})
     except OSError:
         pass
 

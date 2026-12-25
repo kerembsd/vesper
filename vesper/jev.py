@@ -553,6 +553,22 @@ def _within(seconds, function, *args, **kwargs):
     return value
 
 
+def _whole_note_candidates(store, query, project, limit, records):
+    """Rank whole-note loose candidates from the same stage's already-decoded index."""
+    # A custom store owns its own candidate policy.
+    if (getattr(store.candidates, '__func__', None) is MemoryStore.candidates
+            and getattr(store._retrieve, '__func__', None) is MemoryStore._retrieve):
+        if type(limit) is not int or not 0 <= limit <= 128:
+            raise ValueError('candidate limit must be 0..128')
+        eligible, stale_count = store._eligible('internal', project, records=records)
+        superseded = store._superseded_ids(records)
+        found = store._retrieve(query, project, 'internal', None, limit, 0,
+                                strict=False, candidate_only=True,
+                                _verified=(eligible, stale_count, superseded))
+        return found, (eligible, superseded)
+    return store.candidates(query, project=project, limit=limit), None
+
+
 def auto_context(store, harness, query, context, *, budget_chars, timeout_cap=2.0, transport=None, project=None):
     """Per-turn hook path: strict local matches plus a loose lexical pool, judged in one call.
 
@@ -598,6 +614,9 @@ def auto_context(store, harness, query, context, *, budget_chars, timeout_cap=2.
             return context
         context = store.context_for(harness, query, project=project, strict=True, budget_chars=budget_chars)
         strict = _unclipped(context)
+        if left() < AUTO_RESERVE + AUTO_MIN_WAIT:
+            return context
+        indexed = store._records()
     known = {r['id'] for r in strict}
     try:
         from vesper.passage import settings as passage_settings, _matches_keep, _path_key, loose_ranking
@@ -639,14 +658,23 @@ def auto_context(store, harness, query, context, *, budget_chars, timeout_cap=2.
         # Filter before the cutoff (#533): session logs, strict matches and local-only notes used to
         # take places in the first 2 * AUTO_POOL hits and were dropped only afterwards, leaving the
         # remote slots empty. The store ranks every match anyway; a longer slice costs nothing.
-        found = store.candidates(query, project=project, limit=AUTO_SCAN)
+        found, verified = _whole_note_candidates(store, query, project, AUTO_SCAN, indexed)
         due()
         by_words = [r for r in found if loose_admissible(r)]
         # A second, passage-level order puts a long note whose one section answers the prompt next
         # to the short notes whole-note BM25 prefers. The orders alternate, so the first word match
         # keeps its slot; the same gates apply to both, and the cards sent stay AUTO_POOL.
         ranked_ids = loose_ranking(store, query, project, AUTO_SCAN)
-        passage_pool = _eligible(store, project, ids=set(ranked_ids), records=indexed) if ranked_ids else {}
+        if not ranked_ids:
+            passage_pool = {}
+        elif verified is not None:
+            eligible_all, superseded = verified
+            wanted_ids = set(ranked_ids)
+            passage_pool = {r['id']: r for r in eligible_all if r['id'] in wanted_ids
+                            and r['id'] not in superseded
+                            and _status_allowed(r, None) and not r.get('text_truncated')}
+        else:
+            passage_pool = _eligible(store, project, ids=set(ranked_ids), records=indexed)
         by_passage = [passage_pool[i] for i in ranked_ids
                       if i in passage_pool and loose_admissible(passage_pool[i])]
         loose_remote = _interleave([by_words, by_passage])
@@ -849,17 +877,46 @@ def auto_context(store, harness, query, context, *, budget_chars, timeout_cap=2.
     return result
 
 
+_ELIGIBLE_TOPIC_ID_LIMIT = 256
+
+
+def _topic_records(store, ids):
+    """Read a verified small id set without scanning the full records table."""
+    lookup_ids = {ident for ident in ids if isinstance(ident, str)}
+    if not lookup_ids:
+        return []
+    if len(lookup_ids) > _ELIGIBLE_TOPIC_ID_LIMIT:
+        return None
+    try:
+        from vesper.learning import topic_records
+    except ImportError:
+        return None
+    try:
+        rows = topic_records(store, lookup_ids)
+    except AttributeError:
+        return None
+    if rows is not None and any(isinstance(r, dict) and r.get('supersedes') for r in rows):
+        return None
+    return rows
+
+
 def _eligible(store, project, ids=None, records=None):
     """Records that pass the runtime gates: scope, visibility, trust, freshness, supersession, status.
 
-    With `ids`, only those records are checked: one index decode and a read of their sources,
-    instead of every source in the vault. Supersession is still resolved over the whole index.
-    A workspace homepage is resolved by the store against the whole index too, reading only the
-    page and its dependency sources, so a homepage costs no full pass either. `records` reuses
-    an index already decoded in the same step.
+    With `ids`, only those records are checked: when `records` is omitted and the store's
+    verified independent map is current, `vesper.learning.topic_records` reads only those rows;
+    otherwise it falls back to decoding the full index so supersession is still resolved over the
+    whole index. A workspace homepage is resolved by the store against the whole index too,
+    reading only the page and its dependency sources, so a homepage costs no full pass either.
+    `records` reuses an index already decoded in the same step.
     """
     if ids is not None:
-        everything = store._records() if records is None else records
+        if records is None:
+            everything = _topic_records(store, ids)
+            if everything is None:
+                everything = store._records()
+        else:
+            everything = records
         wanted = [r for r in everything if r.get('id') in ids]
         passed, _stale = store._eligible('internal', project, records=wanted)
         superseded = store._superseded_ids(everything)
@@ -912,7 +969,10 @@ def _source_guard(store, records, project, sent=None):
 
 
 def _verified_evidence(store, evidence, project, by_id=None):
-    by_id = _eligible(store, project) if by_id is None else by_id
+    if by_id is None:
+        ids = {item['record_id'] for item in evidence
+               if isinstance(item, dict) and isinstance(item.get('record_id'), str)}
+        by_id = _eligible(store, project, ids=ids)
     refs = []
     for item in evidence:
         if not isinstance(item, dict) or set(item) != {'record_id', 'source_sha256', 'quote'}:
@@ -1084,7 +1144,8 @@ def verify_answer(store, claims, *, project, transport=None):
                     or any(not isinstance(v, str) or not v.strip() for v in cite.values())):
                 raise ValueError('invalid_citation')
     results, items, snapshots, references, advices = [], {}, {}, {}, {}
-    by_id = _eligible(store, project)  # one full-index pass per phase, not per claim
+    cited_ids = {cite['record_id'] for claim in claims for cite in claim['citations']}
+    by_id = _eligible(store, project, ids=cited_ids)  # one pass per phase, not per claim
     for index, claim in enumerate(claims):
         item = dict(index=index, verdict='insufficient', mechanical_verified=False, diagnostics=[])
         results.append(item)
@@ -1139,7 +1200,8 @@ def verify_answer(store, claims, *, project, transport=None):
             for part in pool.map(ask, [order[i:i + BATCH] for i in range(0, len(order), BATCH)]):
                 advices.update(part)
         try:
-            by_id = _eligible(store, project)
+            checked_ids = {cite['record_id'] for index in snapshots for cite in claims[index]['citations']}
+            by_id = _eligible(store, project, ids=checked_ids)
         except (ValueError, OSError):
             by_id = {}
         for index, versions in snapshots.items():

@@ -3,6 +3,7 @@
 import sys
 from vesper.hook_common import ANTIGRAVITY_NORMAL_TERMINATIONS, ANTIGRAVITY_PATH_ARGS, ANTIGRAVITY_TRANSCRIPT_HEAD, ANTIGRAVITY_TRANSCRIPT_LIMIT, ANTIGRAVITY_WRITE_TOOLS, HARNESS_SYNTHETIC_PROMPT_PREFIXES, OPT_OUT_TAGS, SYNTHETIC_ORIGIN_KINDS, _LEADING_NOTE, _REMINDER_CLOSE, _VOICE_NOTE, _antigravity_nonhuman_start, _antigravity_nonhuman_turn, _antigravity_tail, _antigravity_transcript_steps, _get_session_receipt, _get_session_receipts, _is_link_or_reparse, _parse_antigravity_steps, _strip_voice_note, antigravity_abnormal_stop, antigravity_continued_stop, antigravity_session_marker, antigravity_tool_input, has_opt_out, prompt_text, reminder_opt_out
 import argparse
+from vesper.preferences import claim_check, SKIP_REFUSED
 from collections import namedtuple
 import errno
 import hashlib
@@ -25,6 +26,177 @@ ANTIGRAVITY_MARKER_REFRESH_SECONDS = 3600  # a message refreshes its conversatio
 UNMATCHED_SHOWN = 8  # prompt words listed as unmatched (#909); each at most 64 characters
 COVERAGE_NOTICE_KEY = 'receipt_coverage_gap'  # once-per-session key (#960), independent of N
 HOOK_HEALTH_MAX_BYTES = 8 * 1024 * 1024
+FAST_CLEAN_QUEUE_MAX_COUNT = 16  # max queued events before a clean prompt flushes asynchronously
+FAST_CLEAN_QUEUE_MAX_AGE = 300.0  # seconds before a queued event triggers an async clean-prompt flush
+
+WorkerLaunch = namedtuple(
+    "WorkerLaunch",
+    ["process", "disabled", "due", "fast_clean", "sync_note", "refused",
+     "skip_notice", "skip_hint", "queue_flush"],
+)
+
+
+def _emit_hook_diagnostic(message):
+    """Write a single bounded diagnostic line to stderr; never touches stdout or raises."""
+    line = " ".join(str(message).split())[:200]
+    if not line:
+        return
+    try:
+        sys.stderr.write(f"vesper: {line}\n")
+    except OSError:
+        pass
+
+
+def _queue_flush_needed(state, *, max_count=FAST_CLEAN_QUEUE_MAX_COUNT,
+                        max_age=FAST_CLEAN_QUEUE_MAX_AGE, now=None):
+    """Cheaply check whether hook-queue exceeds count or age bounds using scandir + lstat."""
+    queue_dir = Path(state) / "hook-queue"
+    try:
+        if _is_link_or_reparse(queue_dir.lstat()):
+            _emit_hook_diagnostic("hook-queue bound check skipped (symlink)")
+            return False
+        current = time.time() if now is None else now
+        count = 0
+        stat_warned = False
+        with os.scandir(queue_dir) as entries:
+            for entry in entries:
+                if not entry.name.endswith(".json"):
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    # A concurrent worker drained this item while we scanned.
+                    continue
+                except OSError as exc:
+                    if not stat_warned:
+                        _emit_hook_diagnostic(
+                            f"hook-queue stat failed ({type(exc).__name__}: errno={exc.errno})"
+                        )
+                        stat_warned = True
+                    continue
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                count += 1
+                if count >= max_count:
+                    return True
+                if (current - st.st_mtime) >= max_age:
+                    return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        _emit_hook_diagnostic(
+            f"hook-queue scan failed ({type(exc).__name__}: errno={exc.errno})"
+        )
+        return False
+    return False
+
+
+def _worker_command(vault, state, harness, event):
+    hook_script = Path(__file__).resolve().parents[1] / "vesper_hook.py"
+    if not hook_script.exists():
+        hook_script = Path(__file__).resolve().with_name("hook.py")
+    command = [sys.executable, str(hook_script), "--vault", str(vault),
+               "--state", str(state), "--harness", harness, "--worker"]
+    if event not in ("SessionStart", "UserPromptSubmit"):
+        command.append("--maintenance")  # no hook waits for this worker
+    return command
+
+
+def _worker_spawn_options():
+    options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+               "stderr": subprocess.DEVNULL, "close_fds": True}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    else:
+        options["start_new_session"] = True
+    return options
+
+
+def _should_spawn_worker(state, event, *, due, fast_clean,
+                         max_count=FAST_CLEAN_QUEUE_MAX_COUNT,
+                         max_age=FAST_CLEAN_QUEUE_MAX_AGE, now=None):
+    """Decide whether to launch the worker; only checks queue bounds for due fast_clean prompts."""
+    if not due:
+        return False, False
+    if fast_clean and event == "UserPromptSubmit":
+        flush = _queue_flush_needed(state, max_count=max_count, max_age=max_age, now=now)
+        return flush, flush
+    return True, False
+
+
+def _select_and_launch_worker(vault, state, harness, event, settings, *, sync_note=None,
+                              max_count=FAST_CLEAN_QUEUE_MAX_COUNT,
+                              max_age=FAST_CLEAN_QUEUE_MAX_AGE, now=None):
+    disabled = os.environ.get("VESPER_NO_SPAWN") == "1"
+    cadence_skip = []
+    # A refused queue write also prevents claiming the cadence database.
+    due = False if disabled or sync_note else claim_check(state, settings, event, skip_reason=cadence_skip)
+    refused = SKIP_REFUSED in cadence_skip
+    skip_notice = ('Vesper automatic check skipped: the cadence record could not be written (locked or read-only)'
+                   if refused else 'Vesper automatic check deferred by your interval preference')
+    skip_hint = ' Run vesper.py doctor if this repeats.' if refused else ''
+    fast_clean = False
+    if due and event in ("SessionStart", "UserPromptSubmit"):
+        try:
+            from vesper.fastpath import vault_is_clean
+            fast_clean = vault_is_clean(vault, state)
+        except Exception:
+            fast_clean = False
+    should_spawn, queue_flush = _should_spawn_worker(
+        state, event, due=due, fast_clean=fast_clean,
+        max_count=max_count, max_age=max_age, now=now,
+    )
+    process = None
+    if should_spawn:
+        command = _worker_command(vault, state, harness, event)
+        options = _worker_spawn_options()
+        try:
+            process = subprocess.Popen(command, **options)
+        except OSError as exc:
+            if not permission_refused(exc):
+                raise
+            sync_note, due = WORKER_SPAWN_REFUSED_NOTE, False
+            fast_clean = False
+            queue_flush = False
+    return WorkerLaunch(
+        process=process,
+        disabled=disabled,
+        due=due,
+        fast_clean=fast_clean,
+        sync_note=sync_note,
+        refused=refused,
+        skip_notice=skip_notice,
+        skip_hint=skip_hint,
+        queue_flush=queue_flush,
+    )
+
+
+def _detach_child(proc):
+    if proc is not None and proc.returncode is None:
+        proc._child_created = False
+
+
+def _await_prompt_worker(process, *, fast_clean, started, sync_note=None):
+    """Detach immediately for fast_clean; otherwise wait within the prompt search budget."""
+    pending = False
+    if fast_clean:
+        # Vault signature matches last clean sync: index is already fresh; let worker drain metadata async.
+        _detach_child(process)
+        return pending, sync_note
+    try:
+        if process is not None:
+            # The wait and the search share one budget. A sync still running after the wait
+            # leaves only the previous index to read, so the wait never takes the search's share.
+            process.wait(timeout=min(SYNC_WAIT, max(0.0, HOOK_BUDGET - SEARCH_RESERVE
+                                                     - (time.monotonic() - started))))
+    except subprocess.TimeoutExpired:
+        pending = True
+        _detach_child(process)
+    if process is not None and not pending and process.returncode == 77:
+        sync_note = STATE_WRITE_REFUSED_NOTE
+    elif process is not None and not pending and process.returncode:
+        raise RuntimeError("Source sync worker failed")
+    return pending, sync_note
 
 
 def _read_hook_health(path):
@@ -1717,7 +1889,7 @@ def main(*, grant_origin=None, gate=None):
     if state == vault or vault in state.parents:
         raise ValueError("Runtime state must be outside vault")
     os.umask(0o077)
-    from vesper.preferences import read, claim_check, SKIP_REFUSED
+    from vesper.preferences import read
     if args.worker or args.drain_queue:
         if args.worker and not read(vault)['auto_sync']:
             print(json.dumps({'processed': 0, 'failed': 0, 'paused': True}))
@@ -1938,43 +2110,16 @@ def main(*, grant_origin=None, gate=None):
             # The queued checkpoint is metadata; the turn's context is not. The vault stays readable
             # under the same sandbox, so only the write is lost here.
             sync_note = STATE_WRITE_REFUSED_NOTE
-        hook_script = Path(__file__).resolve().parents[1] / "vesper_hook.py"
-        if not hook_script.exists():
-            hook_script = Path(__file__).resolve().with_name("hook.py")
-        command = [sys.executable, str(hook_script), "--vault", str(vault),
-                   "--state", str(state), "--harness", args.harness, "--worker"]
-        if event not in ("SessionStart", "UserPromptSubmit"):
-            command.append("--maintenance")  # no hook waits for this worker
-        options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                   "stderr": subprocess.DEVNULL, "close_fds": True}
-        if os.name == "nt":
-            options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-        else:
-            options["start_new_session"] = True
-        disabled = os.environ.get("VESPER_NO_SPAWN") == "1"
-        cadence_skip = []
-        # A refused queue write also prevents claiming the cadence database.
-        due = False if disabled or sync_note else claim_check(state, settings, event, skip_reason=cadence_skip)
-        refused = SKIP_REFUSED in cadence_skip
-        skip_notice = ('Vesper automatic check skipped: the cadence record could not be written (locked or read-only)'
-                       if refused else 'Vesper automatic check deferred by your interval preference')
-        skip_hint = ' Run vesper.py doctor if this repeats.' if refused else ''
-        fast_clean = False
-        if due and event in ("SessionStart", "UserPromptSubmit"):
-            try:
-                from vesper.fastpath import vault_is_clean
-                fast_clean = vault_is_clean(vault, state)
-            except Exception:
-                fast_clean = False
-        process = None
-        if due and not (fast_clean and event == "UserPromptSubmit"):
-            try:
-                process = subprocess.Popen(command, **options)
-            except OSError as exc:
-                if not permission_refused(exc):
-                    raise
-                sync_note, due = WORKER_SPAWN_REFUSED_NOTE, False
-                fast_clean = False
+        launch = _select_and_launch_worker(vault, state, args.harness, event, settings,
+                                           sync_note=sync_note)
+        disabled = launch.disabled
+        due = launch.due
+        refused = launch.refused
+        skip_notice = launch.skip_notice
+        skip_hint = launch.skip_hint
+        fast_clean = launch.fast_clean
+        process = launch.process
+        sync_note = launch.sync_note
         # After enqueue, so reminder bookkeeping can never cost the queued checkpoint.
         # The global bridge (--metadata-only) discards stdout; it asks receipt_reminder itself with
         # its own command line and external-project edit window (#500).
@@ -2036,9 +2181,6 @@ def main(*, grant_origin=None, gate=None):
             except Exception:
                 pass
         inject = settings['context_mode'] == 'turn' or (settings['context_mode'] == 'session' and (event == 'SessionStart' or antigravity_compacted))
-        def _detach_child(proc):
-            if proc is not None and proc.returncode is None:
-                proc._child_created = False
 
         if not inject or args.metadata_only or (event == 'UserPromptSubmit' and is_synthetic_prompt(payload)):
             _detach_child(process)
@@ -2046,24 +2188,9 @@ def main(*, grant_origin=None, gate=None):
             return
         if event in ("SessionStart", "UserPromptSubmit"):
             deferred = not due and not disabled and not sync_note
-            pending = False
-            if fast_clean:
-                # Vault signature matches last clean sync: index is already fresh; let worker drain metadata async.
-                _detach_child(process)
-            else:
-                try:
-                    if process is not None:
-                        # The wait and the search share one budget. A sync still running after the wait
-                        # leaves only the previous index to read, so the wait never takes the search's share.
-                        process.wait(timeout=min(SYNC_WAIT, max(0.0, HOOK_BUDGET - SEARCH_RESERVE
-                                                                 - (time.monotonic() - started))))
-                except subprocess.TimeoutExpired:
-                    pending = True
-                    _detach_child(process)
-                if process is not None and not pending and process.returncode == 77:
-                    sync_note = STATE_WRITE_REFUSED_NOTE
-                elif process is not None and not pending and process.returncode:
-                    raise RuntimeError("Source sync worker failed")
+            pending, sync_note = _await_prompt_worker(
+                process, fast_clean=fast_clean, started=started, sync_note=sync_note
+            )
             # Context only reads the store. SyncEngine adds the Markdown journal and the
             # markdown_sources table, which the sync worker creates and every reader tolerates
             # missing, so the foreground skips importing the sync engine.

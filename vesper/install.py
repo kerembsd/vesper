@@ -1062,6 +1062,93 @@ def plan_drift(updater, vault, state, operations):
 INSTALL_MANIFEST = "vesper-install.json"
 
 
+def _uninstall(vault, state, manifest_path, ownership, inactive):
+    """Resolve conflicts under the install lock before applying the uninstall journal."""
+    updater = _load_tx()
+    journal_path = state / "install-journal.json"
+    if not manifest_path.exists() and not journal_path.exists():
+        return {"status": "uninstalled", "restored": 0}
+    # Read the record, plan and apply under the updater lock: a concurrent install cannot change
+    # the record in between, and a stopped uninstall is finished from its own journal.
+    with updater.locked(vault, state):
+        if journal_path.exists():
+            pending = json.loads(journal_path.read_text(encoding="utf-8"))
+            if pending.get("direction") != "uninstall":
+                raise ValueError("Pending installation; re-run install.py with the same --vault and --state to finish it")
+            updater._recover_locked(vault, state)
+            return dict(pending.get("result") or {"status": "uninstalled"}, resumed=True)
+        if not manifest_path.exists():
+            return {"status": "uninstalled", "restored": 0}
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        previous, user_owned = manifest.get("commands", []), []
+        restore, kept_user_text, currents = {}, [], {}
+        aliases = skill_mirror_links(vault, manifest["files"])
+        records = dict(manifest["files"])
+        for name, item in (manifest.get("retained_hooks") or {}).items():
+            if inactive.get(name) == "off":
+                records.setdefault(name, item)  # kept while the file was replaced: still retirable
+        for name, item in records.items():
+            if name in inactive and inactive[name] != "off":
+                continue
+            if name in aliases:
+                if item.get("original") is not None:
+                    raise ValueError("Restore the original skill mirror as a regular file before uninstall: " + name)
+                continue
+            path = vault / name
+            if not updater._contained(vault, path):
+                raise ValueError("Uninstall conflict: managed destination escapes vault: " + name)
+            current = currents[name] = path.read_bytes() if path.exists() else None
+            if name in inactive and not can_retire_hook(name, item, current, previous, user_owned, vault):
+                continue
+            if current is None or digest(current) != item["installed_hash"]:
+                baseline = base64.b64decode(item["installed_content"]) if item.get("installed_content") else None
+                # Text added outside the managed part is the user's, as on reinstall; it stays below.
+                outside_only = name in USER_REGION_FILES and semantic_unchanged(
+                    name, baseline, current, previous, user_owned, manifest.get("excluded_components", []), vault, False)
+                if not line_endings_only(baseline, current) and not outside_only:
+                    if name in ("AGENTS.md", "CLAUDE.md") and current is not None:
+                        unpaired_block_refusal(name, current.decode("utf-8", errors="replace"))
+                    raise ValueError("Uninstall conflict: managed file changed; preserve and reconcile " + name +
+                                     " (" + conflict_case(current) + ")")
+            # Decided for every file before the first write, so a conflict still changes nothing.
+            # A client switched off gets no registration back from the recorded original either.
+            restore[name] = (switched_off_content if name in inactive else uninstalled_content)(
+                name, item, current, previous, user_owned, vault)
+            original = item.get("original")
+            if restore[name] is not None and restore[name] != (base64.b64decode(original) if original is not None else None):
+                kept_user_text.append(name)
+        result = {"status": "uninstalled", "restored": len(restore) + len(aliases)}
+        if kept_user_text:
+            result["kept_user_text"] = sorted(kept_user_text)
+        # The runner goes with the install. A hook file left to the user that still starts it
+        # (replaced, held, unverifiable) would fail on every event: name it instead of guessing.
+        after = {}
+        for name in (".claude/settings.local.json", ".claude/settings.json", ".codex/hooks.json"):
+            path = vault / name
+            raw = restore[name] if name in restore else (path.read_bytes() if path.is_file() else None)
+            try:
+                after[name] = json.loads(raw.decode("utf-8-sig")) if raw is not None else None
+            except (ValueError, UnicodeError):
+                pass
+        left = vesper_registrations(after, previous)
+        if left:
+            result["hook_registrations_left"] = left
+        # A journal like install's: a file that cannot be replaced or deleted stops the uninstall,
+        # and a rerun (or recover) finishes it instead of reading each restored file as a conflict.
+        operations = [{"scope": "vault", "name": name, "old": encode(currents[name]), "new": encode(content)}
+                      for name, content in restore.items()]
+        if manifest_path.exists():
+            operations.append({"scope": "state", "name": INSTALL_MANIFEST,
+                               "old": encode(manifest_path.read_bytes()), "new": None})
+        journal = {"schema": 1, "vault": str(vault), "direction": "uninstall", "operations": operations,
+                   "result": result, "skill_mirrors": sorted({link.relative_to(vault).as_posix()
+                                                            for link in aliases.values()}),
+                   "hook_ownership": {key: entry["state"] for key, entry in ownership.items() if entry["state"] != "on"}}
+        atomic(journal_path, jbytes(journal))
+        updater._apply(vault, state, journal)
+    return result
+
+
 def _install(vault, state, uninstall=False, plan_only=False, version="1.0.0",
              exclude_components=(), include_components=(), rebind_state=False):
     vault, state = vault.resolve(), state.resolve()
@@ -1086,89 +1173,7 @@ def _install(vault, state, uninstall=False, plan_only=False, version="1.0.0",
     inactive = {path: entry["state"] for entry in ownership.values() if entry["state"] != "on"
                 for path in entry["files"]}
     if uninstall:
-        updater = _load_tx()
-        journal_path = state / "install-journal.json"
-        if not manifest_path.exists() and not journal_path.exists():
-            return {"status": "uninstalled", "restored": 0}
-        # Read the record, plan and apply under the updater lock: a concurrent install cannot change
-        # the record in between, and a stopped uninstall is finished from its own journal.
-        with updater.locked(vault, state):
-            if journal_path.exists():
-                pending = json.loads(journal_path.read_text(encoding="utf-8"))
-                if pending.get("direction") != "uninstall":
-                    raise ValueError("Pending installation; re-run install.py with the same --vault and --state to finish it")
-                updater._recover_locked(vault, state)
-                return dict(pending.get("result") or {"status": "uninstalled"}, resumed=True)
-            if not manifest_path.exists():
-                return {"status": "uninstalled", "restored": 0}
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            previous, user_owned = manifest.get("commands", []), []
-            restore, kept_user_text, currents = {}, [], {}
-            aliases = skill_mirror_links(vault, manifest["files"])
-            records = dict(manifest["files"])
-            for name, item in (manifest.get("retained_hooks") or {}).items():
-                if inactive.get(name) == "off":
-                    records.setdefault(name, item)  # kept while the file was replaced: still retirable
-            for name, item in records.items():
-                if name in inactive and inactive[name] != "off":
-                    continue
-                if name in aliases:
-                    if item.get("original") is not None:
-                        raise ValueError("Restore the original skill mirror as a regular file before uninstall: " + name)
-                    continue
-                path = vault / name
-                if not updater._contained(vault, path):
-                    raise ValueError("Uninstall conflict: managed destination escapes vault: " + name)
-                current = currents[name] = path.read_bytes() if path.exists() else None
-                if name in inactive and not can_retire_hook(name, item, current, previous, user_owned, vault):
-                    continue
-                if current is None or digest(current) != item["installed_hash"]:
-                    baseline = base64.b64decode(item["installed_content"]) if item.get("installed_content") else None
-                    # Text added outside the managed part is the user's, as on reinstall; it stays below.
-                    outside_only = name in USER_REGION_FILES and semantic_unchanged(
-                        name, baseline, current, previous, user_owned, manifest.get("excluded_components", []), vault, False)
-                    if not line_endings_only(baseline, current) and not outside_only:
-                        if name in ("AGENTS.md", "CLAUDE.md") and current is not None:
-                            unpaired_block_refusal(name, current.decode("utf-8", errors="replace"))
-                        raise ValueError("Uninstall conflict: managed file changed; preserve and reconcile " + name +
-                                         " (" + conflict_case(current) + ")")
-                # Decided for every file before the first write, so a conflict still changes nothing.
-                # A client switched off gets no registration back from the recorded original either.
-                restore[name] = (switched_off_content if name in inactive else uninstalled_content)(
-                    name, item, current, previous, user_owned, vault)
-                original = item.get("original")
-                if restore[name] is not None and restore[name] != (base64.b64decode(original) if original is not None else None):
-                    kept_user_text.append(name)
-            result = {"status": "uninstalled", "restored": len(restore) + len(aliases)}
-            if kept_user_text:
-                result["kept_user_text"] = sorted(kept_user_text)
-            # The runner goes with the install. A hook file left to the user that still starts it
-            # (replaced, held, unverifiable) would fail on every event: name it instead of guessing.
-            after = {}
-            for name in (".claude/settings.local.json", ".claude/settings.json", ".codex/hooks.json"):
-                path = vault / name
-                raw = restore[name] if name in restore else (path.read_bytes() if path.is_file() else None)
-                try:
-                    after[name] = json.loads(raw.decode("utf-8-sig")) if raw is not None else None
-                except (ValueError, UnicodeError):
-                    pass
-            left = vesper_registrations(after, previous)
-            if left:
-                result["hook_registrations_left"] = left
-            # A journal like install's: a file that cannot be replaced or deleted stops the uninstall,
-            # and a rerun (or recover) finishes it instead of reading each restored file as a conflict.
-            operations = [{"scope": "vault", "name": name, "old": encode(currents[name]), "new": encode(content)}
-                          for name, content in restore.items()]
-            if manifest_path.exists():
-                operations.append({"scope": "state", "name": INSTALL_MANIFEST,
-                                   "old": encode(manifest_path.read_bytes()), "new": None})
-            journal = {"schema": 1, "vault": str(vault), "direction": "uninstall", "operations": operations,
-                       "result": result, "skill_mirrors": sorted({link.relative_to(vault).as_posix()
-                                                                for link in aliases.values()}),
-                       "hook_ownership": {key: entry["state"] for key, entry in ownership.items() if entry["state"] != "on"}}
-            atomic(journal_path, jbytes(journal))
-            updater._apply(vault, state, journal)
-        return result
+        return _uninstall(vault, state, manifest_path, ownership, inactive)
     # Before any write and in plan mode too, so reinstall in a moved vault stops here
     # instead of reporting success over an index that still names the old folder (#593).
     rebind = vault_rebind(vault, state, manifest, rebind_state)

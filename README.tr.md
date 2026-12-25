@@ -45,7 +45,8 @@ my-vault/
 - Eşitlenen çıktılar ve günlük notlar düz `knowledge/` ve `daily/` klasörlerine yazılır.
 - Çalışma kodu ve beceriler `.claude/scripts/vesper/` ve `.agents/skills/` altında durur.
 - Notlar herhangi bir dilde yazılabilir; Türkçe ve İngilizce kök/ek duyarlı arama yerleşiktir. Sistem komutları, hatalar ve şemalar her zaman İngilizcedir.
-- İsteğe bağlı: `python3 vesper.py preferences --note-language <kod>` boş aramaları çevrilmiş terimlerle yeniden dener. `python3 vesper.py preferences --person-template seed` komutu `templates/person.md` şablonunu ekler.
+- `python3 vesper.py preferences --note-language <kod>` ile kasanın not dilini belirleyebilirsin. Yerel `context` araması boş dönerse Vesper, konu sözcüklerini çevirip `--also` ile tekrar aramanı önerir. Çeviriyi ve ikinci aramayı otomatik yapmaz.
+- `python3 vesper.py preferences --person-template seed` komutu `templates/person.md` şablonunu ekler.
 
 ## Komutlar
 
@@ -55,7 +56,7 @@ Kasa kökünden çalıştırılır. Etkileşimli terminallerde kısa metin (`NO_
 |---|---|
 | `python3 vesper.py` (`doctor`, `health`) | Sağlık özeti (ayrıntı için `--verbose`, otomasyon için `--json`) |
 | `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama (sorgusuz etkileşimli istem açar) |
-| `python3 vesper.py sync [--passages]` | Markdown notlarını SQLite indeksine eşitler; isteğe bağlı pasaj önbelleğini ısıtır |
+| `python3 vesper.py sync [--search] [--passages]` | Markdown notlarını eşitler. `--search` kelime sayımlarını ve arama indeksini, `--passages` bunlara ek olarak otomatik bağlam için pasajları hazırlar. |
 | `python3 vesper.py context --harness <istemci> "..."` | Kaynak bağlantılı bağlam araması (`--no-sync` indekslemeyi atlar) |
 | `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı ve yazım kayıtlı not işlemleri |
 | `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum çıktısı kaydı |

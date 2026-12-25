@@ -1512,9 +1512,16 @@ def _event_refs(event):
     return [ref for ref in refs if isinstance(ref, str)] if isinstance(refs, list) else []
 
 
-def receipt_view_plan(engine, db, warnings):
+def receipt_events(db, digest, sources=None):
+    """Decode immutable receipt payloads once inside one sync transaction."""
+    rows = db.execute('SELECT id, payload FROM receipts ORDER BY id')
+    return [json.loads(payload) for event_id, payload in rows
+            if sources is None or 'receipts/' + digest(event_id) + '.md' in sources]
+
+
+def receipt_view_plan(engine, db, warnings=None, *, events=None, days=None):
     """Only paths and warnings are needed before the source scan. Never publish stale evidence."""
-    return _receipt_view_contents(engine, db, warnings, plan_only=True)
+    return _receipt_view_contents(engine, db, warnings, plan_only=True, events=events, days=days)
 
 
 def _literal_path_placeholders(summary):
@@ -1535,7 +1542,7 @@ def _literal_path_placeholders(summary):
 
 
 def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=False, receipt_sources=None,
-                           plan_only=False):
+                           plan_only=False, events=None, days=None):
     """Render receipts without side effects; include_human_daily is for comparison only."""
     _hash, _, render = engine.projection_helpers()
     from vesper.preferences import read_daily_layout
@@ -1544,28 +1551,93 @@ def _receipt_view_contents(engine, db, warnings=None, *, include_human_daily=Fal
         return {}
     # Comparison can still reproduce a prior view; it never grants write authority.
     tracked = {row[0] for row in receipt_view_rows(db)}
-    zone = _local_zone()
+    if events is None:
+        events = receipt_events(db, _hash, receipt_sources)
+    # Share date conversion only for the lifetime of this transaction.
+    # Local offsets can differ on either side of a DST transition.
+    if days is None:
+        days = {}
+
+    if None not in days:
+        zone = _local_zone()
+        # On macOS, asking libc for the local zone for every timestamp can
+        # dominate sync. Load DST rules once per batch, respecting TZ overrides.
+        if zone is None and len(events) >= 32 and os.name == 'posix' and 'TZ' not in os.environ:
+            try:
+                from zoneinfo import ZoneInfo
+                with open('/etc/localtime', 'rb') as local:
+                    zone = ZoneInfo.from_file(local)
+            except (ImportError, OSError, ValueError):
+                pass  # Use the system conversion on hosts without a TZif file.
+        days[None] = zone
+
+    def local_day(stamp):
+        if not isinstance(stamp, str):
+            return None
+        if stamp not in days:
+            days[stamp] = receipt_day(stamp, days[None])
+        return days[stamp]
+
+    if plan_only:
+        existing_receipts = (
+            _present_receipt_names(engine)
+            if receipt_sources is None and warnings is not None and events
+            else None
+        )
+        planned_days = set()
+        missing_by_day = defaultdict(list)
+        for event in events:
+            if not event.get('created_at'):
+                continue
+            day = local_day(event['created_at'])
+            if day is None:
+                # Never invent a day from the raw text (2026-13-45); the receipt stays in recap's undated count.
+                if warnings is not None:
+                    source = 'receipts/' + _hash(event['event_id']) + '.md'
+                    warnings.append({'source': source, 'reason': 'unreadable receipt created_at; omitted from daily/'})
+                continue
+            planned_days.add(day)
+            if existing_receipts is not None:
+                filename = _hash(event['event_id']) + '.md'
+                if filename not in existing_receipts:
+                    source = 'receipts/' + filename
+                    missing_by_day[day].append((_receipt_instant(event['created_at']), event['created_at'], source))
+        desired = {}
+        missing_warned = set()
+        for day in sorted(planned_days):
+            for _, _, source in sorted(missing_by_day.get(day, ())):
+                if source not in missing_warned:
+                    missing_warned.add(source)
+                    warnings.append({
+                        'source': source,
+                        'kind': 'missing_receipt_source',
+                        'reason': 'receipt source file missing on disk; rendered without wikilink',
+                    })
+            relative = f'daily/{day}.md'
+            # Omit human notes before sync claims desired paths as view provenance.
+            # A human daily must not affect which receipts qualify for the shared index.
+            if include_human_daily or not _human_daily(engine, relative, tracked, warnings):
+                desired[relative] = ''
+        if planned_days:
+            desired['knowledge/outcomes.md'] = ''
+        return desired
     grouped = defaultdict(list)
-    rows = db.execute('SELECT id, payload FROM receipts ORDER BY id')
-    # An ownership proof selects a few linked receipts; skip parsing the rest.
-    events = [json.loads(payload) for event_id, payload in rows
-              if receipt_sources is None or 'receipts/' + _hash(event_id) + '.md' in receipt_sources]
     # An external-work receipt refers only to itself; its own file going away is no privacy signal.
-    hidden = set() if plan_only else _hidden_ref_sources(
+    hidden = _hidden_ref_sources(
         db, [ref for event in events for ref in _event_refs(event)], engine.root,
         may_be_missing={'receipts/' + _hash(event['event_id']) + '.md' for event in events if external_work_reason(event)})
-    protected = {} if plan_only else protected_receipt_refs(db, events, engine.root, hidden)
+    protected = protected_receipt_refs(db, events, engine.root, hidden)
     for event in events:
         source = 'receipts/' + _hash(event['event_id']) + '.md'
         if not event.get('created_at'):
             continue
-        day = receipt_day(event['created_at'], zone)
+        day = local_day(event['created_at'])
         if day is None:
             # Never invent a day from the raw text (2026-13-45); the receipt stays in recap's undated count.
             if warnings is not None:
                 warnings.append({'source': source, 'reason': 'unreadable receipt created_at; omitted from daily/'})
             continue
-        withheld = plan_only or event['event_id'] in protected or bool(hidden.intersection(_event_refs(event)))
+        withheld = event['event_id'] in protected or bool(hidden.intersection(_event_refs(event)))
         summary = WITHHELD_SUMMARY if withheld else event['summary']
         if '/<' in summary:
             summary = _literal_path_placeholders(summary)

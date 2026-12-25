@@ -45,7 +45,8 @@ my-vault/
 - Synced outcomes and daily notes go to flat `knowledge/` and `daily/` folders.
 - Runtime code and skills live in `.claude/scripts/vesper/` and `.agents/skills/`.
 - Notes can be written in any language, with built-in English and Turkish stemming. System commands, errors, and schemas are always English.
-- Optional: `python3 vesper.py preferences --note-language <code>` retries empty searches with translated terms. `python3 vesper.py preferences --person-template seed` adds `templates/person.md`.
+- Set the note language with `python3 vesper.py preferences --note-language <code>`. When a local `context` search returns no results, Vesper suggests translating the topic words and retrying with `--also`. Translation and retry are manual.
+- `python3 vesper.py preferences --person-template seed` adds `templates/person.md`.
 
 ## Commands
 
@@ -55,7 +56,7 @@ Run from the vault root. Interactive terminals print compact text (respecting `N
 |---|---|
 | `python3 vesper.py` (`doctor`, `health`) | Health summary (`--verbose` for details, `--json` for scripts) |
 | `python3 vesper.py search [query]` | Offline, read-only local search (interactive prompt without a query) |
-| `python3 vesper.py sync [--passages]` | Sync Markdown notes to SQLite and optionally warm the passage cache |
+| `python3 vesper.py sync [--search] [--passages]` | Sync Markdown notes. `--search` prepares term counts and the search index. `--passages` also prepares passages for automatic context. |
 | `python3 vesper.py context --harness <client> "..."` | Source-backed context lookup (`--no-sync` skips indexing) |
 | `python3 vesper.py note-read / note-edit / note-create` | SHA-256 conflict-protected note access with write-log tracking |
 | `python3 vesper.py receipt ...` | Record an idempotent, source-linked session outcome |

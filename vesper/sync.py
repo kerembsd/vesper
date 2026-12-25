@@ -393,6 +393,8 @@ class SyncEngine:
         # refresh is True for a homepage refresh write, not the write the caller asked for (#771 item 4).
         self.writes = None  # enabled only for the lifetime of an attributed CLI command
         with self.store._connect() as db:
+            from vesper.search_index import ensure_schema
+            ensure_schema(db)
             db.execute('CREATE TABLE IF NOT EXISTS markdown_sources(id TEXT PRIMARY KEY, source TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS markdown_source_lookup ON markdown_sources(source)')
             db.execute('CREATE TABLE IF NOT EXISTS markdown_task_revisions(id_hash TEXT PRIMARY KEY, revision INTEGER NOT NULL)')
@@ -1247,6 +1249,7 @@ class SyncEngine:
 
         An index-only scan leaves journal replay and vault writes to an explicit sync.
         """
+        started_ns = time.time_ns()
         adoption = self._adopt_homepages()
         with ExitStack() as note_locks:
             result = self._sync(full, recover_views, note_locks, index_only, receipt_gate)
@@ -1259,7 +1262,7 @@ class SyncEngine:
         if result.get('status') in ('ok', 'succeeded', 'synced') and not result.get('conflicts'):
             try:
                 from vesper.fastpath import save_vault_signature
-                save_vault_signature(self.root, self.state)
+                save_vault_signature(self.root, self.state, not_after_ns=started_ns)
             except Exception:
                 pass
         return result
@@ -1305,6 +1308,9 @@ class SyncEngine:
         """Return diagnostics and whether exact ids suffice for topic lookup."""
         # Preserve full decoding and diagnostic order. An empty string is
         # itself a broken reference in legacy data, unlike an empty list.
+        from vesper.learning import _verified_map
+        if _verified_map(db) == 'independent':
+            return [], True
         rows, aligned = [], True
         for key, payload in db.execute('SELECT id,payload FROM records ORDER BY id'):
             row = json.loads(payload)
@@ -1348,7 +1354,7 @@ class SyncEngine:
             layout_issue = None
             try:
                 from vesper.preferences import read_daily_layout
-                read_daily_layout(self.root)
+                daily_layout = read_daily_layout(self.root)
             except (ValueError, OSError) as exc:
                 layout_issue = {'source': '.vesper-daily-layout.json',
                                 'reason': 'invalid daily layout; receipt views left unchanged: ' + str(exc)}
@@ -1356,7 +1362,12 @@ class SyncEngine:
             if gate is None:  # A worker already has the switches for this drain.
                 from vesper.preferences import receipt_gate_enabled
                 gate = receipt_gate_enabled(self.root)
-            desired_views = {} if not gate or layout_issue else plan(self, db, receipt_warnings)
+            # Planning and rendering share immutable receipt inputs within
+            # this transaction only. Visibility is always resolved after scan.
+            options = {}
+            if gate and not layout_issue and hasattr(projections, 'receipt_events') and daily_layout != 'off':
+                options = dict(events=projections.receipt_events(db, _hash), days={})
+            desired_views = {} if not gate or layout_issue else plan(self, db, receipt_warnings, **options)
             view_paths = set(desired_views)
             # First sync has no tracking table. Keep edited stale views excluded
             # even when no receipt currently produces them; unexpected tracking
@@ -1425,7 +1436,8 @@ class SyncEngine:
             conflicts.extend(recovery_conflicts + receipt_conflicts)
             deleted = 0
             privacy_narrowed = False
-            for id in old_owned - records.keys():
+            changed_ids = old_owned - records.keys()
+            for id in changed_ids:
                 previous_payload = old_payloads.get(id)
                 if previous_payload is not None:
                     old = json.loads(previous_payload)
@@ -1469,11 +1481,13 @@ class SyncEngine:
                     self.unreadable_sources.add(record['source'])
                     continue
                 if previous_payload != payload:
+                    changed_ids.add(id)
                     event_type = 'update' if previous_payload is not None else 'ingest'
                     try:
                         db.execute('INSERT OR REPLACE INTO records VALUES (?,?)', (id, payload))
                         db.execute('INSERT INTO events(event_type,record_id,revision,record) VALUES (?,?,?,?)', (event_type, id, record['revision'], payload))
                     except (sqlite3.DataError, OverflowError):
+                        deleted += int(previous_payload is not None)
                         # SQLite refused one value of this record (its length or integer limit); a
                         # failed statement writes nothing. Retire the source like an unreadable one,
                         # including an older indexed copy whose privacy may have changed since, so
@@ -1496,6 +1510,9 @@ class SyncEngine:
                     db.execute('INSERT OR REPLACE INTO markdown_sources VALUES (?,?)', (id, record['source']))
                 indexed[id] = payload
             cache.save(indexed)
+            if changed_ids:
+                from vesper.search_index import invalidate
+                invalidate(db, changed_ids)
             # Rebind surviving aliases after a rename and retire a path once
             # it points at a genuinely different file. The canonical path is
             # governed by desired/tracked projection ownership instead.
@@ -1523,8 +1540,10 @@ class SyncEngine:
             if gate and not index_only and not layout_issue:
                 # Render again from the records this scan indexed, for the same paths: whether a
                 # summary refers to a private source is decided by this sync, not the previous one.
-                rendered = _receipt_view_contents(self, db)
-                desired_views = {path: rendered.get(path, content) for path, content in desired_views.items()}
+                rendered = _receipt_view_contents(self, db, **options)
+                # Never write a planning placeholder if a path disappeared,
+                # for example when a human daily note was created meanwhile.
+                desired_views = {path: rendered[path] for path in desired_views if path in rendered}
             view_issues = []
             if gate:
                 view_issues = project_receipts(self, db, warnings, recover_views=recover_views,
@@ -1578,6 +1597,11 @@ class SyncEngine:
         for entry in completed:
             entry.unlink(missing_ok=True)
         if deleted or privacy_narrowed:
+            # Token counts are anonymous but can retain words from withdrawn notes.
+            try:
+                (self.state / 'token-counts.json').unlink(missing_ok=True)
+            except OSError:
+                pass
             cache_file = self.state / 'passages.json'
             if cache_file.is_file() and not cache_file.is_symlink():
                 try:

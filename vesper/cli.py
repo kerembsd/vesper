@@ -1833,6 +1833,8 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
                              help="Read every source instead of trusting unchanged file signatures")
     sync_parser.add_argument("--recover-views", action="store_true",
                              help="Archive conflicting receipt views and regenerate from immutable receipts")
+    sync_parser.add_argument("--search", action="store_true",
+                             help="Prepare term counts and the local search index for read-only lookups")
     sync_parser.add_argument("--passages", action="store_true",
                              help="Then bring the passage cache up to date (for vaults whose own dispatcher "
                                   "calls hook run prompt-context); slower, meant for the background")
@@ -2181,6 +2183,93 @@ def print_error(error, stream, embedded=False):
         print(readable_json(error), file=stream)
     except UnicodeEncodeError:
         print(json.dumps(error, ensure_ascii=True), file=stream)
+
+
+def _handle_sync(args, store, sync):
+    recover = getattr(args, "recover_views", False) or args.command == "recover-views"
+    result = sync.sync(full=getattr(args, "full", False), recover_views=recover)
+    passages = getattr(args, "passages", False)
+    if not (passages or getattr(args, "search", False)):
+        return result
+    _ensure_scripts_path()
+    errors = {}
+    for key in ("search", "passages"):
+        if key == "search" and result.get("status") != "succeeded":
+            continue
+        if key == "passages" and not passages:
+            continue
+        try:
+            if key == "search":
+                from vesper.search_index import warm
+            else:
+                from vesper.passage import warm
+            result[key] = warm(store)
+        except Exception as exc:
+            # The source transaction has already finished. Only report class
+            # names for these optional caches, never paths or note contents.
+            name = type(exc).__name__
+            errors[name] = errors.get(name, 0) + 1
+            result[key] = {"status": "error", "error": name}
+    if errors:
+        result["cache_errors"] = errors
+    return result
+
+
+def _handle_journey(args, vault, state, store, sync, engine):
+    if args.months is not None and not 1 <= args.months <= 120:
+        raise ValueError('journey months must be 1..120')
+    refreshed = sync.sync(index_only=True)
+    from vesper.projections import is_receipt_view_conflict
+    source_conflicts = [c for c in refreshed.get('conflicts', []) if not is_receipt_view_conflict(c)]
+    if source_conflicts:
+        raise RuntimeError('Journey blocked: source sync conflict. Run sync to inspect sources.')
+    _ensure_scripts_path()
+    import vesper.journey as journey_mod
+    with store._connect() as db:
+        result = journey_mod.collect_journey(vault, state, store, db, months=args.months,
+                                             details=args.details, publication=args.write)
+    view_conflicts = [c for c in refreshed.get('conflicts', []) if is_receipt_view_conflict(c)]
+    if view_conflicts:
+        result['view_conflicts'] = view_conflicts
+    if refreshed.get('status') == 'degraded':
+        allowed = journey_mod.source_filter(vault, state)
+        warnings, _ = engine.agent_sync_warnings(refreshed.get('warnings', []))
+        warnings = [{'kind': w.get('kind')} for w in warnings if allowed(w.get('source') or '')]
+        if warnings:
+            result['partial'] = True
+            result['source_sync'] = {'status': 'degraded', 'warnings': warnings[:20],
+                                     'warning_count': len(warnings), 'truncated': len(warnings) > 20}
+    if args.write:
+        if result.get('partial'):
+            raise ValueError('Journey publication requires a successful source sync')
+        result['publication'] = journey_mod.write_journey(vault, state, result)
+        result['read_only'] = False
+    return result
+
+
+def _handle_triage(args, vault, state):
+    _ensure_scripts_path()
+    import vesper.triage as triage_module
+    try:
+        review_store = load_engine().MemoryStore(state, vault, read_only=True)
+        review = load_sync().reader(review_store).review_health(source_verified=True)
+    except Exception as exc:
+        review = {'status': 'unavailable', 'error': type(exc).__name__}
+    return triage_module.triage(vault, state=state, stale_days=args.stale_days,
+                                digest_days=args.digest_days, review=review)
+
+
+def _handle_audit(args, vault, state):
+    _ensure_scripts_path()
+    import vesper.audit as audit_module
+    return audit_module.audit_memory(
+        vault,
+        state=state,
+        target_file=args.target,
+        threshold=args.threshold,
+        min_shared=args.min_shared,
+        limit=args.limit,
+    )
 
 
 def main(argv=None, return_result=False, outside_check=True):
@@ -3190,17 +3279,7 @@ def main(argv=None, return_result=False, outside_check=True):
                 result = (chat_trace.settings(state) if args.action == 'status' else
                           chat_trace.configure(state, args.action == 'on'))
         elif args.command in ("sync", "recover-views"):
-            recover = getattr(args, "recover_views", False) or args.command == "recover-views"
-            result = sync.sync(full=getattr(args, "full", False), recover_views=recover)
-            if getattr(args, "passages", False):
-                # Only on request: on a large vault this reads every source again and may
-                # rewrite a cache of up to 128 MiB. Plain sync stays as fast as before.
-                _ensure_scripts_path()
-                from vesper.passage import warm
-                try:
-                    result["passages"] = warm(store)
-                except Exception as exc:  # derived data: the sync above has already succeeded
-                    result["passages"] = {"status": "error", "error": type(exc).__name__}
+            result = _handle_sync(args, store, sync)
         elif args.command == "recap":
             human = args.human and not args.json
             is_daily_human = human and args.since is None and args.until is None
@@ -3324,55 +3403,11 @@ def main(argv=None, return_result=False, outside_check=True):
                 result = write_log.report(load_engine().MemoryStore(state, vault, read_only=True), vault,
                                           key=key, source=args.source, client=client, audience=args.audience)
         elif args.command == "journey":
-            if args.months is not None and not 1 <= args.months <= 120:
-                raise ValueError('journey months must be 1..120')
-            refreshed = sync.sync(index_only=True)
-            from vesper.projections import is_receipt_view_conflict
-            source_conflicts = [c for c in refreshed.get('conflicts', []) if not is_receipt_view_conflict(c)]
-            if source_conflicts:
-                raise RuntimeError('Journey blocked: source sync conflict. Run sync to inspect sources.')
-            _ensure_scripts_path()
-            import vesper.journey as journey_mod
-            with store._connect() as db:
-                result = journey_mod.collect_journey(vault, state, store, db, months=args.months,
-                                                     details=args.details, publication=args.write)
-            view_conflicts = [c for c in refreshed.get('conflicts', []) if is_receipt_view_conflict(c)]
-            if view_conflicts:
-                result['view_conflicts'] = view_conflicts
-            if refreshed.get('status') == 'degraded':
-                allowed = journey_mod.source_filter(vault, state)
-                warnings, _ = engine.agent_sync_warnings(refreshed.get('warnings', []))
-                warnings = [{'kind': w.get('kind')} for w in warnings if allowed(w.get('source') or '')]
-                if warnings:
-                    result['partial'] = True
-                    result['source_sync'] = {'status': 'degraded', 'warnings': warnings[:20],
-                                             'warning_count': len(warnings), 'truncated': len(warnings) > 20}
-            if args.write:
-                if result.get('partial'):
-                    raise ValueError('Journey publication requires a successful source sync')
-                result['publication'] = journey_mod.write_journey(vault, state, result)
-                result['read_only'] = False
+            result = _handle_journey(args, vault, state, store, sync, engine)
         elif args.command == "triage":
-            _ensure_scripts_path()
-            import vesper.triage as triage_module
-            try:
-                review_store = load_engine().MemoryStore(state, vault, read_only=True)
-                review = load_sync().reader(review_store).review_health(source_verified=True)
-            except Exception as exc:
-                review = {'status': 'unavailable', 'error': type(exc).__name__}
-            result = triage_module.triage(vault, state=state, stale_days=args.stale_days,
-                                          digest_days=args.digest_days, review=review)
+            result = _handle_triage(args, vault, state)
         elif args.command == "audit":
-            _ensure_scripts_path()
-            import vesper.audit as audit_module
-            result = audit_module.audit_memory(
-                vault,
-                state=state,
-                target_file=args.target,
-                threshold=args.threshold,
-                min_shared=args.min_shared,
-                limit=args.limit,
-            )
+            result = _handle_audit(args, vault, state)
         elif args.command == "ingest":
             payload = read_json(args.file)
             ingest_screens = bool(policy)
