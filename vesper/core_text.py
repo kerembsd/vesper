@@ -41,6 +41,8 @@ if _MODULE_DIR not in sys.path:
 RECENCY_ALIASES = ("updated", "modified", "last_modified", "date_modified")
 
 VALID_VISIBILITIES = ("public", "internal", "private")
+ALLOWED_REMOTE_SENSITIVITIES = frozenset(("public", "internal", "normal"))
+RESTRICTED_SENSITIVITIES = frozenset(("private", "confidential", "restricted", "secret"))
 # Revisions are stored as SQLite INTEGER (signed 64-bit) and every edit adds one. The bound
 # leaves room for those increments and is also the largest integer JSON readers keep exact.
 MAX_REVISION = 2 ** 53 - 1
@@ -120,13 +122,21 @@ def normalize_privacy_metadata(metadata, *, pairs=None):
         return metadata, [], False
     entries = list(pairs) if pairs is not None else list(metadata.items())
     vis_entries = [(k, v) for k, v in entries if _fold_privacy_token(k) == "visibility"]
+    remote_entries = [(k, v) for k, v in entries if _fold_privacy_token(k) == "remote_allowed"]
+    sens_entries = [(k, v) for k, v in entries if _fold_privacy_token(k) == "sensitivity"]
     alias_key = _privacy_alias_match(entries)
     tag_match = _privacy_tag_match(entries)
-    if not vis_entries and alias_key is None and tag_match is None:
-        return metadata, [], False
-    if (alias_key is None and tag_match is None and len(vis_entries) == 1
-            and vis_entries[0][0] == "visibility" and isinstance(vis_entries[0][1], str)
-            and vis_entries[0][1] in VALID_VISIBILITIES):
+    canonical_vis = (not vis_entries or (
+        len(vis_entries) == 1 and vis_entries[0][0] == "visibility"
+        and isinstance(vis_entries[0][1], str) and vis_entries[0][1] in VALID_VISIBILITIES))
+    canonical_remote = (not remote_entries or (
+        len(remote_entries) == 1 and remote_entries[0][0] == "remote_allowed"
+        and type(remote_entries[0][1]) is bool))
+    canonical_sens = (not sens_entries or (
+        len(sens_entries) == 1 and sens_entries[0][0] == "sensitivity"
+        and isinstance(sens_entries[0][1], str)
+        and sens_entries[0][1] in (ALLOWED_REMOTE_SENSITIVITIES | RESTRICTED_SENSITIVITIES)))
+    if alias_key is None and tag_match is None and canonical_vis and canonical_remote and canonical_sens:
         return metadata, [], False
 
     warnings = []
@@ -199,19 +209,145 @@ def normalize_privacy_metadata(metadata, *, pairs=None):
                 "treating note as private - add 'visibility: private'"
             )
 
-    # One lowercase `visibility` takes the place of the first visibility key, so a rewrite
-    # (task-update, homepages) keeps the frontmatter order; an alias appends it at the end.
+    # Normalize case-variant remote_allowed keys/values; most restrictive (False) wins.
+    final_remote, has_final_remote = None, False
+    if remote_entries:
+        bool_values = []
+        invalid_remote = False
+        for _, rv in remote_entries:
+            if type(rv) is bool:
+                bool_values.append(rv)
+            elif isinstance(rv, str):
+                folded_rv = _fold_privacy_token(rv)
+                if folded_rv in ("true", "yes", "y", "on", "1", "evet", "dogru", "do\u011fru"):
+                    bool_values.append(True)
+                elif folded_rv in PRIVACY_FALSY_VALUES:
+                    bool_values.append(False)
+                else:
+                    invalid_remote = True
+                    bool_values.append(False)
+            elif type(rv) in (int, float) and rv in (0, 1):
+                bool_values.append(bool(rv))
+            else:
+                invalid_remote = True
+                bool_values.append(False)
+        has_final_remote = True
+        if invalid_remote or (False in bool_values and True in bool_values):
+            final_remote = False
+            conflict = True
+            key_names = ", ".join(str(k) for k, _ in remote_entries)
+            warnings.append(
+                f"conflicting or non-boolean remote_allowed ({key_names}); treating as remote_allowed: false "
+                "- keep a single lowercase boolean 'remote_allowed: false' key"
+            )
+        elif len(remote_entries) > 1:
+            final_remote = all(bool_values)
+            key_names = ", ".join(str(k) for k, _ in remote_entries)
+            warnings.append(
+                f"duplicate remote_allowed keys ({key_names}); using 'remote_allowed: {str(final_remote).lower()}' "
+                "- keep a single lowercase 'remote_allowed' key"
+            )
+        else:
+            final_remote = bool_values[0]
+            raw_rk, raw_rv = remote_entries[0]
+            if raw_rk != "remote_allowed" or type(raw_rv) is not bool:
+                warnings.append(
+                    f"non-standard remote_allowed spelling '{raw_rk}: {raw_rv}'; reading it as "
+                    f"'remote_allowed: {str(final_remote).lower()}' - write lowercase boolean 'remote_allowed'"
+                )
+
+    # Normalize case-variant sensitivity keys/values; most restrictive value wins.
+    final_sens, has_final_sens = None, False
+    if sens_entries:
+        sens_values = []
+        has_restricted = False
+        has_unknown = False
+        for _, sv in sens_entries:
+            if isinstance(sv, str):
+                folded_sv = _fold_privacy_token(sv)
+                if folded_sv in ALLOWED_REMOTE_SENSITIVITIES:
+                    sens_values.append(folded_sv)
+                elif folded_sv in RESTRICTED_SENSITIVITIES:
+                    sens_values.append(folded_sv)
+                    has_restricted = True
+                else:
+                    sens_values.append("private")
+                    has_unknown = True
+            else:
+                sens_values.append("private")
+                has_unknown = True
+        has_final_sens = True
+        if has_unknown:
+            final_sens = "private"
+            conflict = True
+            key_names = ", ".join(str(k) for k, _ in sens_entries)
+            warnings.append(
+                f"unknown sensitivity value ({key_names}); treating as 'sensitivity: private' "
+                "- use lowercase public, internal, normal, or private"
+            )
+        elif has_restricted:
+            final_sens = next(v for v in sens_values if v in RESTRICTED_SENSITIVITIES)
+            if len(set(sens_values)) > 1:
+                conflict = True
+                key_names = ", ".join(str(k) for k, _ in sens_entries)
+                warnings.append(
+                    f"conflicting sensitivity keys ({key_names}); treating as 'sensitivity: {final_sens}' "
+                    f"- keep a single lowercase 'sensitivity: {final_sens}' key"
+                )
+            elif len(sens_entries) > 1 or sens_entries[0][0] != "sensitivity" or sens_entries[0][1] != final_sens:
+                raw_sk, raw_sv = sens_entries[0]
+                warnings.append(
+                    f"non-standard sensitivity spelling '{raw_sk}: {raw_sv}'; reading it as "
+                    f"'sensitivity: {final_sens}' - write lowercase 'sensitivity: {final_sens}'"
+                )
+        else:
+            unique_allowed = set(sens_values)
+            rank_order = ("internal", "normal", "public")
+            final_sens = next((v for v in rank_order if v in unique_allowed), sens_values[0])
+            if len(sens_entries) > 1:
+                key_names = ", ".join(str(k) for k, _ in sens_entries)
+                if len(unique_allowed) > 1:
+                    conflict = True
+                warnings.append(
+                    f"duplicate sensitivity keys ({key_names}); using 'sensitivity: {final_sens}' "
+                    "- keep a single lowercase 'sensitivity' key"
+                )
+            elif sens_entries[0][0] != "sensitivity" or sens_entries[0][1] != final_sens:
+                raw_sk, raw_sv = sens_entries[0]
+                warnings.append(
+                    f"non-standard sensitivity spelling '{raw_sk}: {raw_sv}'; reading it as "
+                    f"'sensitivity: {final_sens}' - write lowercase 'sensitivity: {final_sens}'"
+                )
+
+    # Canonical lowercase keys take the place of the first variant so rewrite order stays stable.
     result = {}
-    placed = False
+    placed_vis = False
+    placed_remote = False
+    placed_sens = False
     for key, value in metadata.items():
-        if _fold_privacy_token(key) == "visibility":
-            if not placed and has_final:
+        folded_key = _fold_privacy_token(key)
+        if folded_key == "visibility":
+            if not placed_vis and has_final:
                 result["visibility"] = final
-                placed = True
+                placed_vis = True
+            continue
+        if folded_key == "remote_allowed":
+            if not placed_remote and has_final_remote:
+                result["remote_allowed"] = final_remote
+                placed_remote = True
+            continue
+        if folded_key == "sensitivity":
+            if not placed_sens and has_final_sens:
+                result["sensitivity"] = final_sens
+                placed_sens = True
             continue
         result[key] = value
-    if not placed and has_final:
+    if not placed_vis and has_final:
         result["visibility"] = final
+    if not placed_remote and has_final_remote:
+        result["remote_allowed"] = final_remote
+    if not placed_sens and has_final_sens:
+        result["sensitivity"] = final_sens
     return result, warnings, conflict
 
 
@@ -323,6 +459,23 @@ def effective_visibility(record):
     if _privacy_tag_match(record) is not None:
         return "private"
     return vis
+
+
+def effective_remote_allowed(record):
+    """Fail-closed remote-send check for raw notes, stale index rows, and advisor payloads."""
+    if not isinstance(record, dict):
+        return False
+    if effective_visibility(record) not in ("public", "internal"):
+        return False
+    for key, value in record.items():
+        folded = _fold_privacy_token(key)
+        if folded == "remote_allowed":
+            if value is not True:
+                return False
+        elif folded == "sensitivity":
+            if not isinstance(value, str) or _fold_privacy_token(value) not in ALLOWED_REMOTE_SENSITIVITIES:
+                return False
+    return True
 
 
 def agent_sync_warnings(warnings):

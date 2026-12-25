@@ -10,7 +10,7 @@ import re
 import stat
 
 from vesper.util import MAX_RECORD_DEPTH, _has_conflict_markers, _is_link_or_reparse
-from vesper.core_text import _check_record_depth, _marker, _scope_key, _scope_path, effective_visibility, normalize_privacy_metadata, normalize_trust_metadata
+from vesper.core_text import _check_record_depth, _fold_privacy_token, _marker, _scope_key, _scope_path, effective_remote_allowed, effective_visibility, normalize_privacy_metadata, normalize_trust_metadata
 
 FRONTMATTER_TOO_DEEP = 'frontmatter nested too deeply (at most %d levels)' % MAX_RECORD_DEPTH
 
@@ -125,7 +125,7 @@ def _parse_yaml_value(value):
             return _plain_scalar(value)
 
 
-GATE_KEYS = ('visibility', 'trust', 'trusted', 'remote_allowed')
+GATE_KEYS = ('visibility', 'trust', 'trusted', 'remote_allowed', 'sensitivity')
 
 
 COMMA_LIST_KEYS = ('tags', 'aliases')
@@ -142,7 +142,8 @@ def _mapping_value(sub_key, value):
 
 
 def _nested_gate(sub_key, value):
-    return sub_key in GATE_KEYS or (sub_key in ('status', 'kind') and _marker(value) == 'untrusted')
+    folded = _fold_privacy_token(sub_key)
+    return folded in GATE_KEYS or (folded in ('status', 'kind') and _marker(value) == 'untrusted')
 
 
 def _json_nested_gate_key(metadata):
@@ -280,8 +281,7 @@ def render(metadata, body):
 
 def remote_allowed(record):
     """Local-only is a data policy, not a lower ranking or permission to send a title."""
-    return (effective_visibility(record) in ('public', 'internal') and record.get('remote_allowed', True) is True
-            and record.get('sensitivity', 'internal') in ('public', 'internal', 'normal'))
+    return effective_remote_allowed(record)
 
 
 REMOTE_POLICY_FILE = '.vesper-remote.json'

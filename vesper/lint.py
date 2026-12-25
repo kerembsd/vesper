@@ -769,24 +769,27 @@ def _link_title(title, fallback):
     return cleaned or fallback
 
 
-def _moc_reader(metadata, relative, scopes):
-    """(scope, visibility rank) of the MOC exactly as retrieval will gate it.
+def _moc_reader(metadata, relative, scopes, local_only=None):
+    """(scope, visibility rank, remote_allowed) of the MOC exactly as retrieval will gate it.
 
     retrieval delivers a record to an explicit --project only inside its scope
     (vesper.core_text.record_scope) and to an audience only by its visibility.
     """
     from vesper.core_text import record_scope
+    from vesper.frontmatter import remote_allowed
     project = metadata.get("project")
     if project is not None and not isinstance(project, str):
         raise ValueError(f"{relative} has a non-text project field; it was left unchanged")
     # An unknown visibility lists only public notes; sync refuses to index such a file anyway.
     rank = VISIBILITY_RANK.get(metadata.get("visibility", "internal"), VISIBILITY_RANK["public"])
-    return record_scope({"project": project, "source": relative}, scopes), rank
+    moc_remote = remote_allowed(metadata) and not (local_only(relative) if local_only else False)
+    return record_scope({"project": project, "source": relative}, scopes), rank, moc_remote
 
 
-def _moc_skip_reason(metadata, relative, scopes, moc_scope, moc_rank):
+def _moc_skip_reason(metadata, relative, scopes, moc_scope, moc_rank, moc_remote=True, local_only=None):
     """Why a note's title must stay out of this MOC, or None when every MOC reader may read it."""
     from vesper.core_text import _rejected_inference, _untrusted, record_scope
+    from vesper.frontmatter import remote_allowed
     if _untrusted(metadata) or _rejected_inference(metadata):
         return "untrusted"  # the same records retrieval never delivers
     project = metadata.get("project")
@@ -797,6 +800,10 @@ def _moc_skip_reason(metadata, relative, scopes, moc_scope, moc_rank):
         return "other_scope"
     if VISIBILITY_RANK.get(metadata.get("visibility", "internal"), len(VISIBILITY_RANK)) > moc_rank:
         return "narrower_visibility"
+    if moc_remote:
+        note_remote = remote_allowed(metadata) and not (local_only(relative) if local_only else False)
+        if not note_remote:
+            return "local_only"
     return None
 
 
@@ -951,7 +958,11 @@ def _generate_moc(vault_root, target_folder="knowledge", moc_filename="MOC.md"):
     # One snapshot: the MOC's own scope and visibility, the marker check and the final
     # replace all use exactly these bytes.
     from vesper.core_text import read_project_scopes
-    from vesper.frontmatter import parse
+    from vesper.frontmatter import parse, policy_local_only
+    try:
+        local_only = policy_local_only(vault_root)
+    except ValueError:
+        local_only = None
     scopes = read_project_scopes(vault_root) or {"folders": [], "shared_unscoped": False}
     snapshot = _snapshot(moc_path)
     moc_metadata = {}
@@ -973,13 +984,13 @@ def _generate_moc(vault_root, target_folder="knowledge", moc_filename="MOC.md"):
             moc_metadata, _ = parse(existing_text)
         except ValueError:
             raise ValueError(f"{moc_rel} frontmatter could not be read; it was left unchanged") from None
-    moc_scope, moc_rank = _moc_reader(moc_metadata, moc_rel, scopes)
+    moc_scope, moc_rank, moc_remote = _moc_reader(moc_metadata, moc_rel, scopes, local_only=local_only)
 
     withheld_paths = build_vault_index(vault_root)["withheld_by_rel"]
 
     # Collect notes in folder (excluding moc itself)
     notes_by_category = defaultdict(list)
-    skipped = {"other_scope": 0, "narrower_visibility": 0, "untrusted": 0, "unlinkable": 0}
+    skipped = {"other_scope": 0, "narrower_visibility": 0, "untrusted": 0, "local_only": 0, "unlinkable": 0}
     for root, dirs, files in os.walk(folder_path):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d.casefold() not in EXCLUDED_DIR_NAMES]
         for f in files:
@@ -996,7 +1007,8 @@ def _generate_moc(vault_root, target_folder="knowledge", moc_filename="MOC.md"):
             rel_to_vault = f_path.relative_to(vault_root).as_posix()
             if _norm_key(rel_to_vault) in withheld_paths:
                 continue
-            reason = _moc_skip_reason(metadata, rel_to_vault, scopes, moc_scope, moc_rank)
+            reason = _moc_skip_reason(metadata, rel_to_vault, scopes, moc_scope, moc_rank,
+                                      moc_remote=moc_remote, local_only=local_only)
             if reason is not None:
                 skipped[reason] += 1
                 continue

@@ -784,6 +784,20 @@ def _apply(engine, request, committed, finalize=None):
             if 'edits' in request or not has_body or not isinstance(body_value, str):
                 raise ValueError('new source requires content (or text) and expected_sha256:null')
             text = body_value
+            from vesper.frontmatter import parse as _parse_fm
+            try:
+                new_meta, _ = _parse_fm(text)
+            except ValueError:
+                new_meta = {}
+            explicit_id = new_meta.get('id') if isinstance(new_meta, dict) else None
+            if isinstance(explicit_id, str) and explicit_id.strip():
+                with engine.store._connect() as db:
+                    existing_src = db.execute('SELECT source FROM markdown_sources WHERE id=?', (explicit_id,)).fetchone()
+                    if existing_src is None:
+                        existing_row = db.execute('SELECT payload FROM records WHERE id=?', (explicit_id,)).fetchone()
+                        existing_src = (json.loads(existing_row[0]).get('source'),) if existing_row else None
+                if existing_src is not None and existing_src[0] != source:
+                    raise ValueError(f'record id {explicit_id!r} already exists in another source')
         else:
             if has_body:
                 raise ValueError('existing source requires nonempty targeted edits, not '

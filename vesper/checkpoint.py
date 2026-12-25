@@ -291,6 +291,20 @@ def _update_card(sync, source, card, session, now):
     return status, owner if status == "written" else None, status == "written" and previous_card_archived
 
 
+def _is_newest_first(items):
+    """True when dated headings or bullet lines are ordered descending (newest first)."""
+    dates = []
+    for item in items:
+        m = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", item)
+        if m:
+            dates.append(m.group(1))
+    if len(dates) < 2:
+        return False
+    rising = any(a < b for a, b in zip(dates, dates[1:]))
+    falling = any(a > b for a, b in zip(dates, dates[1:]))
+    return falling and not rising
+
+
 def _prepare_threads(content, threads, session):
     from vesper.frontmatter import parse
     newline = "\r\n" if "\r\n" in content else "\n"
@@ -349,13 +363,20 @@ def _prepare_threads(content, threads, session):
                 start = matches[0].end()
                 boundaries = starts + _line_headings(content, 2) + _line_headings(content, 1)
                 end = min((pos for pos in boundaries if pos >= start), default=len(content))
-                body = content[start:end]
-                if line in body.splitlines():
+                section_body = content[start:end]
+                if line in section_body.splitlines():
                     continue
-                trimmed = body.rstrip("\r\n")
-                prefix = content[:start] + trimmed
-                separator = "" if prefix.endswith(newline) else newline
-                content = prefix + separator + line + (body[len(trimmed):] or newline) + content[end:]
+                body_lines = section_body.splitlines(keepends=True)
+                bullet_lines = [bl for bl in body_lines if bl.lstrip().startswith("- ")]
+                if _is_newest_first(bullet_lines):
+                    first_bullet = next((idx for idx, bl in enumerate(body_lines) if bl.lstrip().startswith("- ")), 0)
+                    new_body = "".join(body_lines[:first_bullet]) + line + newline + "".join(body_lines[first_bullet:])
+                    content = content[:start] + new_body + content[end:]
+                else:
+                    trimmed = section_body.rstrip("\r\n")
+                    prefix = content[:start] + trimmed
+                    separator = "" if prefix.endswith(newline) else newline
+                    content = prefix + separator + line + (section_body[len(trimmed):] or newline) + content[end:]
             else:
                 block = f"### {heading}" + newline + line + newline
                 try:
@@ -373,7 +394,14 @@ def _prepare_threads(content, threads, session):
                     title, lf, section = active[opening:].partition("\n")
                     if section.strip() in _EMPTY_THREADS_PLACEHOLDERS:
                         active = active[:opening] + title + lf
-                if closed is not None:
+                active_region = active[opening:] if opening is not None else active
+                existing_h3 = [ln for ln in active_region.splitlines() if ln.startswith("### ")]
+                if opening is not None and _is_newest_first(existing_h3):
+                    title, lf, section = active[opening:].partition("\n")
+                    section_stripped = section.lstrip("\r\n")
+                    content = (content[:body_start] + active[:opening] + title + (lf or newline)
+                               + newline + block + newline + section_stripped + rest)
+                elif closed is not None:
                     active_lines = active.splitlines(keepends=True)
                     while active_lines and not active_lines[-1].strip():
                         active_lines.pop()

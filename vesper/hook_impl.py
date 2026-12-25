@@ -1610,14 +1610,31 @@ def run_prompt_context(vault, state, harness, budget_ms, started):
 
 def _enable_state_pycache(state, vault):
     try:
-        sp = Path(state).expanduser().resolve()
+        override = os.environ.get("VESPER_PYCACHE_DIR")
         vp = Path(vault).expanduser().resolve()
-        if sp == vp or vp in sp.parents or sp.is_symlink() or not sp.is_dir():
-            return
-        cd = sp / "pycache"
+        if override:
+            raw_target = Path(override).expanduser()
+            if raw_target.is_symlink():
+                return
+            cd = raw_target.resolve()
+            if cd == vp or vp in cd.parents:
+                return
+        else:
+            sp_raw = Path(state).expanduser()
+            if sp_raw.is_symlink():
+                return
+            sp = sp_raw.resolve()
+            if sp == vp or vp in sp.parents or not sp.is_dir():
+                return
+            cd = sp / "pycache"
         if cd.is_symlink():
             return
-        cd.mkdir(exist_ok=True)
+        cd.mkdir(parents=True, exist_ok=True, mode=0o700)
+        info = os.lstat(cd)
+        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            return
+        if hasattr(os, "getuid") and (info.st_uid != os.getuid() or (info.st_mode & 0o022) != 0):
+            return
         sys.pycache_prefix = str(cd)
         sys.dont_write_bytecode = False
     except OSError:
@@ -2347,10 +2364,20 @@ def main(*, grant_origin=None, gate=None):
                 if dedupe_enabled and (delivered.get("records") or receipt_only):
                     try:
                         from vesper.dedupe import record_delivered
-                        # Only a receipt the client is shown in full counts as delivered.
-                        shown = bool(suffix) and fit_client(args.harness, (notice + text)[:limit]).endswith(suffix.lstrip("\n"))
-                        record_delivered(state, args.harness, topic_session, delivered["records"],
-                                         receipt=receipt if shown else None)
+                        # Only records and receipts the client is shown in full count as delivered.
+                        full_output = notice + text
+                        shown_text = fit_client(args.harness, full_output[:limit])
+                        receipt_shown = bool(suffix) and shown_text.endswith(suffix.lstrip("\n"))
+                        if shown_text == full_output:
+                            sent_records = delivered["records"]
+                        else:
+                            sent_records = [
+                                r for r in delivered["records"]
+                                if isinstance(r, dict) and r.get("text_truncated") is not True
+                                and isinstance(r.get("text"), str) and r["text"] in shown_text
+                            ]
+                        record_delivered(state, args.harness, topic_session, sent_records,
+                                         receipt=receipt if receipt_shown else None)
                     except Exception:
                         pass
                 usage_records = delivered.get("records", [])

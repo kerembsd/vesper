@@ -1424,6 +1424,7 @@ class SyncEngine:
             warnings.extend(issue for issue in receipt_warnings if issue not in warnings)
             conflicts.extend(recovery_conflicts + receipt_conflicts)
             deleted = 0
+            privacy_narrowed = False
             for id in old_owned - records.keys():
                 previous_payload = old_payloads.get(id)
                 if previous_payload is not None:
@@ -1443,6 +1444,8 @@ class SyncEngine:
                 previous_payload = old_payloads.get(id)
                 if previous_payload is not None and id in old_owned:
                     previous = json.loads(previous_payload)
+                    if previous.get('visibility') != 'private' and record.get('visibility') == 'private':
+                        privacy_narrowed = True
                     if previous['source_sha256'] != record['source_sha256']:
                         record['revision'] = max(record['revision'], previous['revision'] + 1)
                     else:
@@ -1573,6 +1576,19 @@ class SyncEngine:
                 remember_verified_map(db, records, indexed, independent=independent)
         for entry in completed:
             entry.unlink(missing_ok=True)
+        if deleted or privacy_narrowed:
+            cache_file = self.state / 'passages.json'
+            if cache_file.is_file() and not cache_file.is_symlink():
+                try:
+                    from vesper.passage import prune_cache, _key as _passage_key
+                    all_records = self.store._records()
+                    active_keys = {
+                        _passage_key(r) for r in all_records
+                        if r.get('visibility', 'internal') in ('public', 'internal')
+                    }
+                    prune_cache(self.state, active_keys)
+                except Exception:
+                    pass
         result = {'status': sync_status, 'indexed': len(records), 'deleted': deleted, 'warnings': warnings, 'conflicts': conflicts}
         if recover_views:
             result['recovered_views'] = recovered_views or []
@@ -1926,10 +1942,11 @@ class SyncEngine:
         refs = note_evidence_refs(self, metadata.pop('evidence_refs', evidence_refs), existing=False)
         if refs:
             metadata['evidence_refs'] = refs
-        for field in ('project', 'kind', 'status', 'updated_at'):
-            if metadata.get(field) is None:
+        for field in ('project', 'kind', 'status', 'updated_at', 'created_at', 'due_at'):
+            val = metadata.get(field)
+            if val is None or (isinstance(val, str) and not val.strip()):
                 metadata.pop(field, None)
-            elif field in metadata and not isinstance(metadata[field], str):
+            elif field in metadata and not isinstance(val, str):
                 raise ValueError(field + ' must be a string')
         if 'id' in metadata and (not isinstance(metadata['id'], str) or not metadata['id'].strip()):
             raise ValueError('record id must be nonempty text')
@@ -1983,6 +2000,13 @@ class SyncEngine:
                 db.execute('BEGIN IMMEDIATE')
                 if path.exists():
                     raise ValueError('source exists; preserve and edit deliberately')
+                record_id = metadata.get('id', 'md-' + _hash(source)[:24])
+                existing_src = db.execute('SELECT source FROM markdown_sources WHERE id=?', (record_id,)).fetchone()
+                if existing_src is None:
+                    existing_row = db.execute('SELECT payload FROM records WHERE id=?', (record_id,)).fetchone()
+                    existing_src = (json.loads(existing_row[0]).get('source'),) if existing_row else None
+                if existing_src is not None and existing_src[0] != source:
+                    raise ValueError(f'record id {record_id!r} already exists in another source')
                 if idempotency_file:
                     _journal_idempotency(idempotency_file, journal, fingerprint, 'pending')
                 self._intent(source, None, intended, 'note')

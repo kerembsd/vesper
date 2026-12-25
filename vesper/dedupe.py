@@ -197,7 +197,7 @@ def filter_novel(state, harness, session, records, now=None):
         rid = r.get('id')
         sha = r.get('source_sha256')
         entry = delivered.get(rid) if rid and sha else None
-        if entry is not None and entry['sha'] == sha and _window(r) in entry['windows']:
+        if entry is not None and entry['sha'] == sha and (entry.get('full') is True or _window(r) in entry['windows']):
             duplicates.append(r)
         else:
             novel.append(r)
@@ -287,10 +287,15 @@ def record_delivered(state, harness, session, records, now=None, receipt=None, n
         if not (isinstance(r, dict) and r.get('id') and isinstance(r.get('source_sha256'), str)):
             continue
         before = existing.pop(r['id'], None)  # re-insert: the dict order is the drop order
-        windows = before['windows'] if before is not None and before['sha'] == r['source_sha256'] else []
+        same_sha = before is not None and before['sha'] == r['source_sha256']
+        windows = before['windows'] if same_sha else []
         window = _window(r)
         windows = ([w for w in windows if w != window] + [window])[-MAX_WINDOWS:]
-        existing[r['id']] = {'sha': r['source_sha256'], 'windows': windows}
+        is_full = (same_sha and before.get('full') is True) or (r.get('text_truncated') is not True)
+        entry = {'sha': r['source_sha256'], 'windows': windows}
+        if is_full:
+            entry['full'] = True
+        existing[r['id']] = entry
         changed = True
     if not changed:
         return

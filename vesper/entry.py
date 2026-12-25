@@ -1584,18 +1584,37 @@ def _guard_scripts_folder(directory):
 
 
 def _enable_state_pycache(raw_state, vault):
-    """Put .pyc files in <state>/pycache so the vault never gets __pycache__."""
-    if not isinstance(raw_state, str) or not raw_state:
+    """Put .pyc files in <state>/pycache (or VESPER_PYCACHE_DIR) so the vault never gets __pycache__."""
+    import os
+    import stat
+    override = os.environ.get('VESPER_PYCACHE_DIR')
+    if not override and (not isinstance(raw_state, str) or not raw_state):
         return
     try:
-        state_path = Path(raw_state).expanduser().resolve()
         vault_path = Path(vault).resolve()
-        if state_path == vault_path or vault_path in state_path.parents or state_path.is_symlink() or not state_path.is_dir():
-            return
-        cache_dir = state_path / 'pycache'
+        if override:
+            raw_target = Path(override).expanduser()
+            if raw_target.is_symlink():
+                return
+            cache_dir = raw_target.resolve()
+            if cache_dir == vault_path or vault_path in cache_dir.parents:
+                return
+        else:
+            state_raw = Path(raw_state).expanduser()
+            if state_raw.is_symlink():
+                return
+            state_path = state_raw.resolve()
+            if state_path == vault_path or vault_path in state_path.parents or not state_path.is_dir():
+                return
+            cache_dir = state_path / 'pycache'
         if cache_dir.is_symlink():
             return
-        cache_dir.mkdir(exist_ok=True)
+        cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        info = os.lstat(cache_dir)
+        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            return
+        if hasattr(os, 'getuid') and (info.st_uid != os.getuid() or (info.st_mode & 0o022) != 0):
+            return
         sys.pycache_prefix = str(cache_dir)
         sys.dont_write_bytecode = False
     except OSError:

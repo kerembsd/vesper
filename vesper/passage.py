@@ -609,6 +609,28 @@ def build(state_dir, pool, write=True, deadline=None):
     return Index(passages, block_df, source_df, len(pool), head_only)
 
 
+def prune_cache(state_dir, valid_keys):
+    """Remove passage cache entries whose keys are not in `valid_keys`.
+
+    Clears saved IDF counts whenever entries are removed so frequencies stay accurate.
+    Returns the number of pruned entries.
+    """
+    path = Path(state_dir) / CACHE_NAME
+    blob = _read_cache(path)
+    if not blob:
+        return 0
+    records = blob.get("records")
+    if not isinstance(records, dict) or not records:
+        return 0
+    keep = {k: v for k, v in records.items() if k in valid_keys}
+    removed = len(records) - len(keep)
+    if removed <= 0:
+        return 0
+    state = {"version": CACHE_VERSION, "params": _PARAMS, "records": keep}
+    _write_cache(path, state)
+    return removed
+
+
 def warm(store):
     """Bring passages.json up to date for the per-turn pool, without a hook budget.
 
@@ -636,6 +658,8 @@ def warm(store):
                 status = "pending"
                 break
             saved = pending.cached
+    if status == "complete":
+        prune_cache(store.state_dir, {_key(r) for r in candidates})
     return {"status": status, "records": len(candidates), "seconds": round(time.monotonic() - started, 2)}
 
 

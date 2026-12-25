@@ -46,9 +46,9 @@ from vesper.secret_health import OutsideSecretRefused, health, record, refusal
 # (anahtarım, anahtarınız), and a token label takes the same possessive
 # (token'ım, tokenim, erişim tokeni). A bare anahtar stays text: "Anahtar
 # kelime" is a keyword, and genel or açık anahtar is a public key.
-_TURKISH_POSSESSIVE = r"[ıi](?:m[ıi]z|n[ıi]z|m|n)?"
-_TURKISH_NAME = (r"(?:(?:parola|şifre|sifre)(?:s[ıi]|m[ıi]z|n[ıi]z|m|n)?"
-                 r"|(?:api|erişim|erisim|gizli|özel|ozel)[ _-]?anahtar(?:" + _TURKISH_POSSESSIVE + ")?"
+_TURKISH_POSSESSIVE = r"(?:[ıi]|i\u0307)(?:m(?:[ıi]|i\u0307)z|n(?:[ıi]|i\u0307)z|m|n)?"
+_TURKISH_NAME = (r"(?:(?:parola|(?:ş|s\u0327|s)ifre)(?:s(?:[ıi]|i\u0307)|m(?:[ıi]|i\u0307)z|n(?:[ıi]|i\u0307)z|m|n)?"
+                 r"|(?:api|eri(?:ş|s\u0327|s)im|gizli|(?:ö|o\u0308|o)zel)[ _-]?anahtar(?:" + _TURKISH_POSSESSIVE + ")?"
                  r"|token['\u2019]?" + _TURKISH_POSSESSIVE + ")")
 # Common spellings of a password outside the name list: the passphrase, an
 # Azure API Management subscription key, the fixed PostgreSQL and MySQL client
@@ -374,15 +374,15 @@ _XML_SECRET = re.compile(
     r"[ \t]*(?P<redact>[^<>\s]{8,})[ \t]*</(?P=xmltag)[ \t]*>"
 )
 
-# curl -u / --user credentials on a single command line (user:password, quoted
-# or unquoted, with optional preceding flags). Non-curl commands, passwordless
-# values (admin, admin:) and placeholders ($PASS, pass, [REDACTED]) stay text.
+# curl -u / -su / attached -uuser:pass / -U / --user / --proxy-user credentials on a single
+# command line (user:password, quoted or unquoted, with optional preceding flags). Non-curl
+# commands, passwordless values (admin, admin:) and placeholders ($PASS, pass, [REDACTED]) stay text.
 _CURL_USER = re.compile(
     r"""(?i)(?a:(?<![a-z0-9_-]))curl(?:\.exe)?"""
-    r"""(?:[ \t]+(?!(?:-u(?=[ \t])|--user(?=[ \t=])|&&|\|\||[;|&]))"""
+    r"""(?:[ \t]+(?!(?:-[a-z]*u(?:\S|[ \t])|--user(?=[ \t=])|--proxy-user(?=[ \t=])|&&|\|\||[;|&]))"""
     r"""(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|"""
     r"""(?:(?!\\[rn])[^ \t\r\n;|&"'])(?:(?!\\[rn])[^ \t\r\n;|&]){0,255})){0,24}"""
-    r"""[ \t]+(?:-u[ \t]+|--user(?:[ \t]+|=))"""
+    r"""[ \t]+(?:-[a-z]*u[ \t]*|--user(?:[ \t]+|=)|--proxy-user(?:[ \t]+|=))"""
     r"""(?P<redact>\\{0,8}"[^"\r\n:]*:[^"\r\n]+"|"""
     r"""\\{0,8}'[^'\r\n:]*:[^'\r\n]+'|"""
     r"""(?!-)[^ \t\r\n"':;,\x60]*:(?:(?!\\[nrt])[^ \t\r\n"';,\x60])+)"""
@@ -401,7 +401,7 @@ _CURL_USER = re.compile(
 # letter (about 20 ms instead of 50 ms on a 480 KB note).
 _EVM_PRIVATE_KEY = re.compile(
     r"""(?i)(?=[pöo])(?:(?a:(?<![a-z0-9]))|(?-i:(?<=[a-z])(?=P)))"""
-    r"""(?:priv(?:ate)?[ _-]?key(?:[_-]?hex)?|[öo]zel[ _-]?anahtar(?:ı|ım|i|im)?)"""
+    r"""(?:priv(?:ate)?[ _-]?key(?:[_-]?hex)?|(?:[öo]|o\u0308)zel[ _-]?anahtar(?:[ıi]|i\u0307|ım|im|i\u0307m)?)"""
     r"""(?:\\{0,8}["'])?[ \t]*(?:(?::=|=>|[:=])[ \t]*)?(?:\\{0,8}["'\x60])?"""
     r"""(?P<redact>(?:0x)?[0-9a-f]{64})(?![0-9a-z_])""")
 # A short password flag only names a password for its own tool: sshpass -p, the MySQL and MariaDB
@@ -753,10 +753,11 @@ BUILTIN_PATTERNS = (
     # Private-Lines: N; the public lines and the MAC line stay.
     _prefixed(r"Private-Lines:", r"[ \t]*[0-9]{1,4}"
               r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]{4,}={0,2}(?=[ \t]*(?:\r?\n|\Z)))+"),
-    # A copied API-key header ends at the line or its shell/Markdown quote.
-    re.compile(r"(?i)\bauthorization[ \t]*:[ \t]*(?:token[ \t]+[A-Za-z0-9._~+/=-]{8,}"
-               r"|api-?key[ \t]+[A-Za-z0-9._~+/=-]{8,}"
-               r"""(?=[ \t]*(?:\r?\n|\Z|["'\x60])))"""),
+    # A copied API-key header (plain or JSON/YAML quoted) ends at the line or its quote.
+    re.compile(r"""(?i)\bauthorization["']?[ \t]*:[ \t]*["']?(?:token[ \t]+[A-Za-z0-9._~+/=-]{8,}"""
+               r"""|api-?key[ \t]+[A-Za-z0-9._~+/=-]{8,}"""
+               r"""|basic[ \t]+[A-Za-z0-9+/=]{8,})"""
+               r"""(?=[ \t]*(?:\r?\n|\Z|["'\x60]))"""),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
     # Provider formats with a fixed, distinctive prefix. Stripe keys use underscores,
@@ -1236,7 +1237,7 @@ def redact(text, state, *, preserve_status=False):
     early_curl = []
     # Find curl credentials before another mask can consume an argument's quote.
     # Both the command and a user option must survive format-character removal.
-    if 'curl' in probe.lower() and re.search(r'(?i)[ \t]-(?:u[ \t]|-user[ \t=])', probe):
+    if 'curl' in probe.lower() and re.search(r'(?i)[ \t]-(?:[a-z]*u(?:\S|[ \t])|-user[ \t=]|-proxy-user[ \t=])', probe):
         _redact(text, (_CURL_USER,), collect=early_curl.extend, prepared=prepared)
     # Find provider tokens before sequential substitutions can hide part of one.
     provider_spans = _token_spans(text, range(len(text)), provider_patterns=_PROVIDER_TOKEN_PATTERNS)
