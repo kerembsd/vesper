@@ -23,7 +23,7 @@ MANAGED_SKILL_PATHS = frozenset(
     for name in ('vesper', 'vesper-doctor', 'vesper-audit', 'vesper-import')
 )
 SKILL_FILE = re.compile(r'(?:\.agents|\.claude)/skills/[^/]+/SKILL\.md')
-UPDATE_TEMP = re.compile(r'\.vesper-update-[a-z0-9_]{8}')
+INSTALL_TEMP = re.compile(r'\.vesper-install-[a-z0-9_]{8}')
 
 
 def transaction_hook(phase, index=None):
@@ -64,7 +64,7 @@ def _safe_replace(source, destination):
 def atomic(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.vesper-update-')
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.vesper-install-')
     try:
         with os.fdopen(fd, 'wb') as handle:
             handle.write(data)
@@ -258,7 +258,7 @@ def _sweep_update_temps(vault, state, journal):
         except OSError:
             continue
         for entry in entries:
-            if not UPDATE_TEMP.fullmatch(entry.name):
+            if not INSTALL_TEMP.fullmatch(entry.name):
                 continue
             try:
                 if entry.is_file(follow_symlinks=False) and not _is_link(entry.path):

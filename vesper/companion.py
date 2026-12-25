@@ -337,7 +337,7 @@ def hygiene(vault, state=None, names=NAMES, target=None, include_projects=False)
     target = directory(vault) if target is None else target
     configured, valid = read_limits(state) if state is not None else (dict(LIMITS), True)
 
-    def scan_dir(dir_path, dir_name):
+    def scan_dir(dir_path):
         """Scan a single directory for companion files and limits."""
         report = {'status': 'ok', 'limits': configured, 'limits_file': 'ok' if valid else 'invalid_defaults_used',
                   'files': {}, 'over_limit': []}
@@ -365,7 +365,7 @@ def hygiene(vault, state=None, names=NAMES, target=None, include_projects=False)
             over[source]['withheld'] = True
 
     # Main companion directory
-    main_report = scan_dir(target, 'main')
+    main_report = scan_dir(target)
     if not include_projects or main_report.get('status') == 'ambiguous_directory':
         if main_report.get('status') != 'ambiguous_directory':
             mark_withheld([main_report])
@@ -374,7 +374,7 @@ def hygiene(vault, state=None, names=NAMES, target=None, include_projects=False)
     project_dirs = _project_companion_dirs(vault, state=state)
     project_reports = []
     for pdir in project_dirs:
-        project_reports.append(scan_dir(pdir, 'project'))
+        project_reports.append(scan_dir(pdir))
     mark_withheld([main_report, *project_reports])
 
     # Combine reports

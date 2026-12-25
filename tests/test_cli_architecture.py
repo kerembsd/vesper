@@ -448,6 +448,7 @@ class CliArchitectureTest(unittest.TestCase):
             "check_instruction_conflicts",
             "claude_import_paths",
             "legacy_roots_covering",
+            ".vesper-update-",
         )
         offenders: list[str] = []
         for path in sorted((REPO_ROOT / "vesper").rglob("*.py")):
