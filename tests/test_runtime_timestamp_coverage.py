@@ -15,8 +15,11 @@ class RuntimeTimestampCoverage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.vault = Path(self.tmp.name) / "vault"
-        self.state = Path(self.tmp.name) / "state"
+        # macOS may expose its temporary root through /var -> /private/var.
+        # Use the canonical vault root, as the production compaction caller does.
+        root = Path(self.tmp.name).resolve()
+        self.vault = root / "vault"
+        self.state = root / "state"
         self.vault.mkdir()
         self.state.mkdir()
 
