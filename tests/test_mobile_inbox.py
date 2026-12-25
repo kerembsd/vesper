@@ -589,6 +589,395 @@ class MobileInboxTest(unittest.TestCase):
         self.assertFalse(json.loads(dis.stdout)["enabled"])
         self.assertFalse(plist_path.exists())
 
+    def test_16_same_batch_uuid_conflict_preserves_rejected_and_retries(self) -> None:
+        from vesper import mobile_inbox
+        from vesper.sync import SyncEngine
+
+        self._enable()
+        uid = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        _write_settled_json(
+            self.inbox / "01-first.json",
+            {"uuid": uid, "captured_at": "2026-12-23T10:00:00Z", "text": "Birinci payload."},
+        )
+        _write_settled_json(
+            self.inbox / "02-conflict.json",
+            {"uuid": uid, "captured_at": "2026-12-23T10:00:00Z", "text": "Farklı çakışan payload."},
+        )
+
+        res1 = self._run_inbox()
+        self.assertEqual(res1["status"], "partial", res1)
+        self.assertEqual(res1["counts"]["imported"], 1, res1)
+        self.assertEqual(res1["counts"]["rejected"], 1, res1)
+        self.assertEqual(res1["counts"]["pending"], 0, res1)
+        self.assertEqual(res1["counts"]["duplicate"], 0, res1)
+
+        md_files = list((self.vault / "notes" / "personal").glob("*.md"))
+        self.assertEqual(len(md_files), 1)
+        self.assertIn("Birinci payload.", md_files[0].read_text(encoding="utf-8"))
+        self.assertNotIn("Farklı çakışan payload.", md_files[0].read_text(encoding="utf-8"))
+
+        ledger = self.state / "mobile_inbox" / "ledger.sqlite3"
+        with sqlite3.connect(ledger) as db:
+            rows = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files ORDER BY filename"
+                ).fetchall()
+            }
+        self.assertEqual(rows["01-first.json"], ("imported", None))
+        self.assertEqual(rows["02-conflict.json"], ("rejected", "uuid_conflict"))
+
+        res_retry = self._vesper("mobile-inbox", "retry", "--json")
+        self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
+        retry_data = json.loads(res_retry.stdout)
+        self.assertEqual(retry_data["counts"]["imported"], 1, retry_data)
+        self.assertEqual(retry_data["counts"]["rejected"], 1, retry_data)
+        self.assertEqual(retry_data["counts"]["duplicate"], 0, retry_data)
+        with sqlite3.connect(ledger) as db:
+            rows_after = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files ORDER BY filename"
+                ).fetchall()
+            }
+        self.assertEqual(rows_after["01-first.json"], ("imported", None))
+        self.assertEqual(rows_after["02-conflict.json"], ("rejected", "uuid_conflict"))
+
+        # Second scenario: conflict in same batch while verify_indexed_notes fails, then retry.
+        uid2 = "dddddddd-dddd-4ddd-8ddd-dddddddddd02"
+        _write_settled_json(
+            self.inbox / "11-first.json",
+            {"uuid": uid2, "captured_at": "2026-12-23T10:05:00Z", "text": "İkinci orijinal."},
+        )
+        _write_settled_json(
+            self.inbox / "12-conflict.json",
+            {"uuid": uid2, "captured_at": "2026-12-23T10:05:00Z", "text": "İkinci çakışma."},
+        )
+
+        def make_sync():
+            return SyncEngine(self.vault, self.state)
+
+        with mock.patch.object(SyncEngine, "verify_indexed_notes", side_effect=RuntimeError("boom")):
+            fail_res = mobile_inbox.run_inbox(self.vault, self.state, make_sync=make_sync)
+        self.assertEqual(fail_res["counts"]["pending"], 1, fail_res)
+        self.assertEqual(fail_res["counts"]["rejected"], 2, fail_res)
+        with sqlite3.connect(ledger) as db:
+            row12 = db.execute(
+                "SELECT status, reason FROM inbox_files WHERE filename = '12-conflict.json'"
+            ).fetchone()
+        self.assertEqual(row12, ("rejected", "uuid_conflict"))
+
+        retry2 = mobile_inbox.retry_inbox(self.vault, self.state, make_sync=make_sync)
+        self.assertEqual(retry2["counts"]["imported"], 2, retry2)
+        self.assertEqual(retry2["counts"]["rejected"], 2, retry2)
+        self.assertEqual(retry2["counts"]["pending"], 0, retry2)
+        with sqlite3.connect(ledger) as db:
+            rows2 = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files WHERE filename IN ('11-first.json', '12-conflict.json')"
+                ).fetchall()
+            }
+        self.assertEqual(rows2["11-first.json"], ("imported", None))
+        self.assertEqual(rows2["12-conflict.json"], ("rejected", "uuid_conflict"))
+
+    def test_17_same_batch_identical_duplicate_recorded_on_first_run_and_retry(self) -> None:
+        from vesper import mobile_inbox
+        from vesper.sync import SyncEngine
+
+        self._enable()
+        payload = {
+            "uuid": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "captured_at": "2026-12-23T11:00:00Z",
+            "text": "Aynı batch içinde özdeş kopya not.",
+        }
+        _write_settled_json(self.inbox / "01-orig.json", payload)
+        _write_settled_json(self.inbox / "02-copy.json", payload)
+
+        res1 = self._run_inbox()
+        self.assertEqual(res1["status"], "succeeded", res1)
+        self.assertEqual(res1["counts"]["submitted"], 2, res1)
+        self.assertEqual(res1["counts"]["imported"], 1, res1)
+        self.assertEqual(res1["counts"]["duplicate"], 1, res1)
+        self.assertEqual(res1["counts"]["rejected"], 0, res1)
+        self.assertEqual(res1["counts"]["pending"], 0, res1)
+        self.assertEqual(len(list((self.vault / "notes" / "personal").glob("*.md"))), 1)
+
+        ledger = self.state / "mobile_inbox" / "ledger.sqlite3"
+        with sqlite3.connect(ledger) as db:
+            rows = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files ORDER BY filename"
+                ).fetchall()
+            }
+        self.assertEqual(rows["01-orig.json"], ("imported", None))
+        self.assertEqual(rows["02-copy.json"], ("duplicate", "duplicate_uuid"))
+
+        res_unchanged = self._run_inbox()
+        self.assertEqual(res_unchanged["status"], "unchanged", res_unchanged)
+
+        res_retry = self._vesper("mobile-inbox", "retry", "--json")
+        self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
+        retry_data = json.loads(res_retry.stdout)
+        self.assertEqual(retry_data["counts"]["imported"], 1, retry_data)
+        self.assertEqual(retry_data["counts"]["duplicate"], 1, retry_data)
+        with sqlite3.connect(ledger) as db:
+            rows_after = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files ORDER BY filename"
+                ).fetchall()
+            }
+        self.assertEqual(rows_after["01-orig.json"], ("imported", None))
+        self.assertEqual(rows_after["02-copy.json"], ("duplicate", "duplicate_uuid"))
+
+        # Second scenario: identical copy in same batch when verify_indexed_notes fails, then retry.
+        payload2 = {
+            "uuid": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02",
+            "captured_at": "2026-12-23T11:05:00Z",
+            "text": "Hata sonrası özdeş kopya.",
+        }
+        _write_settled_json(self.inbox / "11-orig.json", payload2)
+        _write_settled_json(self.inbox / "12-copy.json", payload2)
+
+        def make_sync():
+            return SyncEngine(self.vault, self.state)
+
+        with mock.patch.object(SyncEngine, "verify_indexed_notes", side_effect=RuntimeError("boom")):
+            fail_res = mobile_inbox.run_inbox(self.vault, self.state, make_sync=make_sync)
+        self.assertEqual(fail_res["counts"]["pending"], 2, fail_res)
+        with sqlite3.connect(ledger) as db:
+            fail_rows = {
+                name: status
+                for name, status in db.execute(
+                    "SELECT filename, status FROM inbox_files WHERE filename IN ('11-orig.json', '12-copy.json')"
+                ).fetchall()
+            }
+        self.assertEqual(fail_rows, {"11-orig.json": "pending", "12-copy.json": "pending"})
+
+        retry2 = mobile_inbox.retry_inbox(self.vault, self.state, make_sync=make_sync)
+        self.assertEqual(retry2["counts"]["imported"], 2, retry2)
+        self.assertEqual(retry2["counts"]["duplicate"], 2, retry2)
+        self.assertEqual(retry2["counts"]["pending"], 0, retry2)
+        with sqlite3.connect(ledger) as db:
+            ok_rows = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files WHERE filename IN ('11-orig.json', '12-copy.json')"
+                ).fetchall()
+            }
+        self.assertEqual(ok_rows["11-orig.json"], ("imported", None))
+        self.assertEqual(ok_rows["12-copy.json"], ("duplicate", "duplicate_uuid"))
+
+    def test_18_secret_in_title_and_body_never_leaks_into_filename(self) -> None:
+        fake_title_secret = "sk-" + "f0e1d2c3b4a5" * 4
+        fake_body_secret = "sk-" + "9a8b7c6d5e4f" * 4
+        self._enable()
+        _write_settled_json(
+            self.inbox / "title-secret.json",
+            {
+                "uuid": "f1f1f1f1-f1f1-41f1-81f1-f1f1f1f1f101",
+                "captured_at": "2026-12-23T12:00:00Z",
+                "title": f"Token {fake_title_secret}",
+                "text": "Başlıktaki sahte anahtar dosya adına sızmamalı.",
+            },
+        )
+
+        # With secret_filter off -> refused, nothing written.
+        res_off = self._run_inbox()
+        self.assertEqual(res_off["counts"]["imported"], 0, res_off)
+        self.assertEqual(res_off["counts"]["rejected"], 1, res_off)
+        self.assertFalse((self.vault / "notes" / "personal").exists())
+
+        # Enable secret_filter, retry, and add another note with secret on first body line (no title).
+        pref = self._vesper("preferences", "--secret-filter", "on", "--json")
+        self.assertEqual(pref.returncode, 0, pref.stderr)
+        res_retry = self._vesper("mobile-inbox", "retry", "--json")
+        self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
+        self.assertEqual(json.loads(res_retry.stdout)["counts"]["imported"], 1)
+
+        _write_settled_json(
+            self.inbox / "body-secret.json",
+            {
+                "uuid": "f1f1f1f1-f1f1-41f1-81f1-f1f1f1f1f102",
+                "captured_at": "2026-12-23T12:01:00Z",
+                "text": f"İlk satır anahtar {fake_body_secret}\nİkinci satır normal.",
+            },
+        )
+        res_body = self._run_inbox()
+        self.assertEqual(res_body["counts"]["imported"], 2, res_body)
+
+        name_re = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.md$")
+        md_files = sorted((self.vault / "notes" / "personal").glob("*.md"))
+        self.assertEqual(len(md_files), 2)
+        for f in md_files:
+            self.assertRegex(f.name, name_re)
+            lower_name = f.name.lower()
+            lower_body = f.read_text(encoding="utf-8").lower()
+            self.assertNotIn(fake_title_secret.lower(), lower_name)
+            self.assertNotIn(fake_body_secret.lower(), lower_name)
+            self.assertNotIn(fake_title_secret.lower(), lower_body)
+            self.assertNotIn(fake_body_secret.lower(), lower_body)
+
+        ledger = self.state / "mobile_inbox" / "ledger.sqlite3"
+        with sqlite3.connect(ledger) as db:
+            sources = [r[0] for r in db.execute("SELECT target_source FROM inbox_files WHERE target_source IS NOT NULL").fetchall()]
+        self.assertEqual(len(sources), 2)
+        for src in sources:
+            self.assertNotIn(fake_title_secret.lower(), src.lower())
+            self.assertNotIn(fake_body_secret.lower(), src.lower())
+
+        with sqlite3.connect(self.state / "memory.sqlite3") as db:
+            idx_sources = [r[0] for r in db.execute("SELECT source FROM markdown_sources WHERE source LIKE 'notes/personal/%'").fetchall()]
+        self.assertEqual(len(idx_sources), 2)
+        for src in idx_sources:
+            self.assertNotIn(fake_title_secret.lower(), src.lower())
+            self.assertNotIn(fake_body_secret.lower(), src.lower())
+
+    def test_19_escaped_lone_surrogates_rejected_per_file_without_blocking_batch(self) -> None:
+        self._enable()
+        _write_settled_json(
+            self.inbox / "01-bad-title.json",
+            '{"uuid":"f2f2f2f2-f2f2-42f2-82f2-f2f2f2f2f201","captured_at":"2026-12-23T13:00:00Z","title":"bad\\ud800title","text":"ok"}',
+        )
+        _write_settled_json(
+            self.inbox / "02-bad-device.json",
+            '{"uuid":"f2f2f2f2-f2f2-42f2-82f2-f2f2f2f2f202","captured_at":"2026-12-23T13:00:00Z","device":"iPhone\\udc00","text":"ok"}',
+        )
+        _write_settled_json(
+            self.inbox / "03-bad-tags.json",
+            '{"uuid":"f2f2f2f2-f2f2-42f2-82f2-f2f2f2f2f203","captured_at":"2026-12-23T13:00:00Z","tags":["ok\\ud83d"],"text":"ok"}',
+        )
+        _write_settled_json(
+            self.inbox / "04-bad-text.json",
+            '{"uuid":"f2f2f2f2-f2f2-42f2-82f2-f2f2f2f2f204","captured_at":"2026-12-23T13:00:00Z","text":"bad\\ud800text"}',
+        )
+        _write_settled_json(
+            self.inbox / "05-valid.json",
+            {
+                "uuid": "f2f2f2f2-f2f2-42f2-82f2-f2f2f2f2f205",
+                "captured_at": "2026-12-23T13:00:00Z",
+                "title": "Geçerli Not",
+                "text": "Bozuk surrogate kayıtlar bunu engellememeli.",
+                "tags": ["gecerli"],
+                "device": "iPhone",
+            },
+        )
+
+        res = self._run_inbox()
+        self.assertEqual(res["status"], "partial", res)
+        self.assertEqual(res["counts"]["imported"], 1, res)
+        self.assertEqual(res["counts"]["rejected"], 4, res)
+        self.assertEqual(res["counts"]["pending"], 0, res)
+
+        md_files = list((self.vault / "notes" / "personal").glob("*.md"))
+        self.assertEqual(len(md_files), 1)
+        self.assertIn("Bozuk surrogate kayıtlar bunu engellememeli.", md_files[0].read_text(encoding="utf-8"))
+
+        ledger = self.state / "mobile_inbox" / "ledger.sqlite3"
+        with sqlite3.connect(ledger) as db:
+            rows = {
+                name: (status, reason)
+                for name, status, reason in db.execute(
+                    "SELECT filename, status, reason FROM inbox_files ORDER BY filename"
+                ).fetchall()
+            }
+        self.assertEqual(rows["01-bad-title.json"], ("rejected", "invalid_title"))
+        self.assertEqual(rows["02-bad-device.json"], ("rejected", "invalid_device"))
+        self.assertEqual(rows["03-bad-tags.json"], ("rejected", "invalid_tags"))
+        self.assertEqual(rows["04-bad-text.json"], ("rejected", "invalid_text"))
+        self.assertEqual(rows["05-valid.json"], ("imported", None))
+
+        retry_proc = self._vesper("mobile-inbox", "retry", "--json")
+        self.assertEqual(retry_proc.returncode, 0, retry_proc.stderr)
+        retry_data = json.loads(retry_proc.stdout)
+        self.assertEqual(retry_data["counts"]["imported"], 1, retry_data)
+        self.assertEqual(retry_data["counts"]["rejected"], 4, retry_data)
+
+    def test_20_uninstall_disables_mobile_inbox_and_preserves_notes_and_ledger(self) -> None:
+        from vesper import mobile_inbox
+
+        # Enable with plist placed inside HOME/Library/LaunchAgents (isolated by _clean_env).
+        en_proc = self._vesper(
+            "mobile-inbox",
+            "enable",
+            "--inbox-dir",
+            str(self.inbox),
+            "--settle-seconds",
+            "2.0",
+            "--no-launchd",
+            "--json",
+        )
+        self.assertEqual(en_proc.returncode, 0, en_proc.stderr + en_proc.stdout)
+        enabled = json.loads(en_proc.stdout)
+        plist_path = Path(enabled["launchd"]["plist_path"])
+        config_path = self.state / "mobile_inbox" / "config.json"
+        ledger_path = self.state / "mobile_inbox" / "ledger.sqlite3"
+        self.assertTrue(plist_path.is_file())
+        self.assertTrue(json.loads(config_path.read_text(encoding="utf-8"))["enabled"])
+
+        _write_settled_json(
+            self.inbox / "keep-me.json",
+            {
+                "uuid": "f3f3f3f3-f3f3-43f3-83f3-f3f3f3f3f301",
+                "captured_at": "2026-12-23T14:00:00Z",
+                "title": "Silinmeyecek Not",
+                "text": "Uninstall sonrası not ve ledger korunmalı.",
+            },
+        )
+        res = self._run_inbox()
+        self.assertEqual(res["counts"]["imported"], 1, res)
+        md_file = next((self.vault / "notes" / "personal").glob("*.md"))
+        original_note_bytes = md_file.read_bytes()
+        with sqlite3.connect(ledger_path) as db:
+            before_files = db.execute("SELECT filename, uuid, status FROM inbox_files").fetchall()
+            before_uuids = db.execute("SELECT uuid, verified FROM imported_uuids").fetchall()
+
+        # Conflict during uninstall must NOT disable Mobile Inbox or remove plist.
+        managed_file = self.vault / "vesper.py"
+        original_managed_bytes = managed_file.read_bytes()
+        managed_file.write_bytes(original_managed_bytes + b"\n# local conflict\n")
+        un_conflict = _run_cli(
+            [sys.executable, "-B", str(INSTALL), "--uninstall", "--vault", str(self.vault), "--state", str(self.state)],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertNotEqual(un_conflict.returncode, 0)
+        self.assertTrue(plist_path.is_file())
+        self.assertTrue(json.loads(config_path.read_text(encoding="utf-8"))["enabled"])
+
+        # Restore managed file and run uninstall -> disables Mobile Inbox, removes plist, preserves notes/ledger.
+        managed_file.write_bytes(original_managed_bytes)
+        un_ok = _run_cli(
+            [sys.executable, "-B", str(INSTALL), "--uninstall", "--vault", str(self.vault), "--state", str(self.state)],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertEqual(un_ok.returncode, 0, un_ok.stderr + un_ok.stdout)
+        self.assertFalse(plist_path.exists())
+        self.assertFalse(json.loads(config_path.read_text(encoding="utf-8"))["enabled"])
+        self.assertTrue(md_file.is_file())
+        self.assertEqual(md_file.read_bytes(), original_note_bytes)
+        self.assertTrue(ledger_path.is_file())
+        with sqlite3.connect(ledger_path) as db:
+            after_files = db.execute("SELECT filename, uuid, status FROM inbox_files").fetchall()
+            after_uuids = db.execute("SELECT uuid, verified FROM imported_uuids").fetchall()
+        self.assertEqual(after_files, before_files)
+        self.assertEqual(after_uuids, before_uuids)
+
+        # Second uninstall is idempotent and still preserves notes/ledger.
+        un_again = _run_cli(
+            [sys.executable, "-B", str(INSTALL), "--uninstall", "--vault", str(self.vault), "--state", str(self.state)],
+            cwd=REPO_ROOT,
+            env=self.env,
+        )
+        self.assertEqual(un_again.returncode, 0, un_again.stderr + un_again.stdout)
+        self.assertEqual(md_file.read_bytes(), original_note_bytes)
+        self.assertTrue(ledger_path.is_file())
+        self.assertFalse(json.loads(config_path.read_text(encoding="utf-8"))["enabled"])
+        self.assertEqual(mobile_inbox.read_config(self.state)[0]["enabled"], False)
+
 
 if __name__ == "__main__":
     unittest.main()

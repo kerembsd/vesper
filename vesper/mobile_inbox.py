@@ -450,7 +450,7 @@ def _validate_capture_bytes(raw: bytes) -> dict:
 
     title = data.get("title")
     if title is not None:
-        if not isinstance(title, str) or len(title) > MAX_TITLE_CHARS or "\x00" in title:
+        if not isinstance(title, str) or len(title) > MAX_TITLE_CHARS or "\x00" in title or _SURROGATE.search(title):
             raise MobileInboxError("invalid_title")
 
     tags_raw = data.get("tags")
@@ -459,7 +459,13 @@ def _validate_capture_bytes(raw: bytes) -> dict:
         if not isinstance(tags_raw, list) or len(tags_raw) > MAX_TAGS:
             raise MobileInboxError("invalid_tags")
         for item in tags_raw:
-            if not isinstance(item, str) or not item.strip() or len(item) > MAX_TAG_CHARS:
+            if (
+                not isinstance(item, str)
+                or not item.strip()
+                or len(item) > MAX_TAG_CHARS
+                or "\x00" in item
+                or _SURROGATE.search(item)
+            ):
                 raise MobileInboxError("invalid_tags")
             clean_tag = _slugify(item, max_length=MAX_TAG_CHARS)
             if clean_tag and clean_tag not in tags:
@@ -472,7 +478,7 @@ def _validate_capture_bytes(raw: bytes) -> dict:
 
     device = data.get("device")
     if device is not None:
-        if not isinstance(device, str) or len(device) > MAX_DEVICE_CHARS or "\x00" in device:
+        if not isinstance(device, str) or len(device) > MAX_DEVICE_CHARS or "\x00" in device or _SURROGATE.search(device):
             raise MobileInboxError("invalid_device")
         device = _clean_single_line(device) or None
 
@@ -485,9 +491,13 @@ def _validate_capture_bytes(raw: bytes) -> dict:
         "input_mode": input_mode,
         "device": device,
     }
-    payload_sha256 = hashlib.sha256(
-        json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    try:
+        canonical_bytes = json.dumps(
+            canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise MobileInboxError("invalid_unicode_surrogate") from exc
+    payload_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
     canonical["payload_sha256"] = payload_sha256
     return canonical
 
@@ -532,9 +542,7 @@ def _scan_inbox_dir(inbox_dir: Path) -> tuple[bool, list[tuple[str, int, int, bo
 def _target_source_path(capture: dict) -> str:
     dt = datetime.strptime(capture["captured_at"], "%Y-%m-%dT%H:%M:%SZ")
     stamp = dt.strftime("%Y%m%d-%H%M%S")
-    title = _derive_title(capture["text"], capture.get("title"))
-    slug = _slugify(title, max_length=40)
-    return f"{TARGET_SUBDIR}/{stamp}-{slug}-{capture['uuid']}.md"
+    return f"{TARGET_SUBDIR}/{stamp}-{capture['uuid']}.md"
 
 
 def _build_note_args(capture: dict) -> tuple[str, str, dict]:
@@ -711,20 +719,32 @@ def _launchctl_load(plist_file: Path, label: str) -> tuple[bool, str | None]:
         return False, type(exc).__name__
 
 
-def _launchctl_unload(plist_file: Path) -> None:
+def _launchctl_unload(plist_file: Path, label: str | None = None) -> None:
     if sys.platform != "darwin":
         return
     uid = os.getuid()
-    try:
-        subprocess.run(
-            ["launchctl", "bootout", f"gui/{uid}", str(plist_file)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        pass
+    if plist_file.exists():
+        try:
+            subprocess.run(
+                ["launchctl", "bootout", f"gui/{uid}", str(plist_file)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if label:
+        try:
+            subprocess.run(
+                ["launchctl", "bootout", f"gui/{uid}/{label}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def enable_inbox(
@@ -795,12 +815,27 @@ def disable_inbox(
     vault = Path(vault).resolve()
     state = Path(state).resolve()
     cfg, _valid = read_config(state)
+    label = cfg.get("launchd_label") or launchd_label(vault)
     agents_dir = Path(launch_agents_dir).expanduser() if launch_agents_dir else None
-    plist_file = Path(cfg["launchd_plist"]) if cfg.get("launchd_plist") and agents_dir is None else _plist_path(vault, agents_dir)
+    default_plist = _plist_path(vault, agents_dir)
+    if (
+        agents_dir is None
+        and cfg.get("launchd_plist")
+        and isinstance(label, str)
+        and label.startswith("com.vesper.mobile-inbox.")
+        and Path(cfg["launchd_plist"]).name == f"{label}.plist"
+    ):
+        plist_file = Path(cfg["launchd_plist"])
+    else:
+        plist_file = default_plist
 
-    if unload_launchd and agents_dir is None and plist_file.exists():
-        _launchctl_unload(plist_file)
-    if plist_file.exists():
+    if unload_launchd and agents_dir is None and (plist_file.exists() or cfg.get("enabled")):
+        _launchctl_unload(plist_file, label)
+    if (plist_file.is_file() or plist_file.is_symlink()) and (
+        isinstance(label, str)
+        and label.startswith("com.vesper.mobile-inbox.")
+        and plist_file.name == f"{label}.plist"
+    ):
         try:
             plist_file.unlink()
         except OSError:
@@ -816,12 +851,25 @@ def disable_inbox(
         "enabled": False,
         "inbox_dir": cfg["inbox_dir"],
         "launchd": {
-            "label": cfg.get("launchd_label") or launchd_label(vault),
+            "label": label,
             "plist_path": str(plist_file),
             "installed": plist_file.is_file(),
             "loaded": False,
         },
     }
+
+
+def disable_on_uninstall(vault: Path, state: Path) -> dict | None:
+    """Safely disable Mobile Inbox and unload its launchd job during uninstall.
+
+    Returns None without creating files or invoking launchctl when Mobile Inbox
+    was never configured for this vault/state.
+    """
+    vault = Path(vault).resolve()
+    state = Path(state).resolve()
+    if not _config_path(state).exists() and not _plist_path(vault).exists():
+        return None
+    return disable_inbox(vault, state, unload_launchd=True)
 
 
 def inbox_status(
@@ -1087,11 +1135,18 @@ def _run_inbox_locked(
 
             # Preload known UUIDs for fast duplicate/conflict checks.
             known_uuids = {
-                row["uuid"]: (row["payload_sha256"], row["target_source"], row["target_record_id"], row["verified"])
+                row["uuid"]: (
+                    row["payload_sha256"],
+                    row["first_filename"],
+                    row["target_source"],
+                    row["target_record_id"],
+                    row["verified"],
+                )
                 for row in db.execute(
-                    "SELECT uuid, payload_sha256, target_source, target_record_id, verified FROM imported_uuids"
+                    "SELECT uuid, payload_sha256, first_filename, target_source, target_record_id, verified FROM imported_uuids"
                 ).fetchall()
             }
+            pending_duplicates: dict[str, list[str]] = {}
 
             for name, size, mtime_ns, is_link in to_process:
                 file_path = inbox_dir / name
@@ -1183,7 +1238,7 @@ def _run_inbox_locked(
                 payload_sha = capture["payload_sha256"]
                 known = known_uuids.get(uid)
                 if known is not None:
-                    known_payload_sha, known_source, known_record_id, known_verified = known
+                    known_payload_sha, known_first_filename, known_source, known_record_id, known_verified = known
                     if known_payload_sha != payload_sha:
                         _upsert_file_row(
                             db,
@@ -1201,6 +1256,8 @@ def _run_inbox_locked(
                         run_rejected += 1
                         continue
                     if known_verified:
+                        if name == known_first_filename:
+                            continue
                         _upsert_file_row(
                             db,
                             filename=name,
@@ -1220,6 +1277,24 @@ def _run_inbox_locked(
                         continue
                     # Already recorded as unverified -> recovery handles verification if file exists.
                     if (vault / known_source).is_file():
+                        if name == known_first_filename:
+                            continue
+                        _upsert_file_row(
+                            db,
+                            filename=name,
+                            file_size=size,
+                            file_mtime_ns=mtime_ns,
+                            file_sha256=file_sha,
+                            uid=uid,
+                            payload_sha256=payload_sha,
+                            status="pending",
+                            reason="awaiting_index_verification",
+                            target_source=known_source,
+                            target_record_id=known_record_id,
+                            captured_at=capture["captured_at"],
+                            now_iso=now_iso,
+                        )
+                        pending_duplicates.setdefault(uid, []).append(name)
                         continue
 
                 source, body, metadata = _build_note_args(capture)
@@ -1294,7 +1369,7 @@ def _run_inbox_locked(
                     redacted_count=redacted,
                     now_iso=now_iso,
                 )
-                known_uuids[uid] = (payload_sha, source, record_id, 0)
+                known_uuids[uid] = (payload_sha, name, source, record_id, 0)
                 staged["uuid"] = uid
                 staged["filename"] = name
                 staged["file_size"] = size
@@ -1313,16 +1388,33 @@ def _run_inbox_locked(
                 except Exception as exc:
                     err_reason = f"verify_error:{type(exc).__name__}"
                     for item in staged_items:
+                        uid = item["uuid"]
+                        fname = item["filename"]
                         db.execute(
-                            "UPDATE inbox_files SET status = 'pending', reason = ?, updated_at = ? WHERE uuid = ?",
-                            (err_reason, now_iso, item["uuid"]),
+                            """
+                            UPDATE inbox_files
+                            SET status = 'pending', reason = ?, updated_at = ?
+                            WHERE filename = ? AND uuid = ? AND status = 'pending'
+                            """,
+                            (err_reason, now_iso, fname, uid),
                         )
                         run_pending += 1
+                        for dup_name in pending_duplicates.pop(uid, []):
+                            db.execute(
+                                """
+                                UPDATE inbox_files
+                                SET status = 'pending', reason = ?, updated_at = ?
+                                WHERE filename = ? AND uuid = ? AND status = 'pending'
+                                """,
+                                (err_reason, now_iso, dup_name, uid),
+                            )
+                            run_pending += 1
                     db.commit()
                 else:
                     for item in staged_items:
                         source = item["source"]
                         uid = item["uuid"]
+                        fname = item["filename"]
                         if source in verified_map:
                             db.execute(
                                 "UPDATE imported_uuids SET verified = 1, imported_at = ? WHERE uuid = ?",
@@ -1332,19 +1424,45 @@ def _run_inbox_locked(
                                 """
                                 UPDATE inbox_files
                                 SET status = 'imported', reason = NULL, imported_at = ?, updated_at = ?
-                                WHERE uuid = ? AND status != 'duplicate'
+                                WHERE filename = ? AND uuid = ? AND status = 'pending'
                                 """,
-                                (now_iso, now_iso, uid),
+                                (now_iso, now_iso, fname, uid),
                             )
                             run_imported += 1
+                            for dup_name in pending_duplicates.pop(uid, []):
+                                db.execute(
+                                    """
+                                    UPDATE inbox_files
+                                    SET status = 'duplicate', reason = 'duplicate_uuid', updated_at = ?
+                                    WHERE filename = ? AND uuid = ? AND status = 'pending'
+                                    """,
+                                    (now_iso, dup_name, uid),
+                                )
+                                run_duplicate += 1
                         else:
                             reason = failed_map.get(source, "index_verification_failed")
                             db.execute(
-                                "UPDATE inbox_files SET status = 'pending', reason = ?, updated_at = ? WHERE uuid = ?",
-                                (reason, now_iso, uid),
+                                """
+                                UPDATE inbox_files
+                                SET status = 'pending', reason = ?, updated_at = ?
+                                WHERE filename = ? AND uuid = ? AND status = 'pending'
+                                """,
+                                (reason, now_iso, fname, uid),
                             )
                             run_pending += 1
+                            for dup_name in pending_duplicates.pop(uid, []):
+                                db.execute(
+                                    """
+                                    UPDATE inbox_files
+                                    SET status = 'pending', reason = ?, updated_at = ?
+                                    WHERE filename = ? AND uuid = ? AND status = 'pending'
+                                    """,
+                                    (reason, now_iso, dup_name, uid),
+                                )
+                                run_pending += 1
                     db.commit()
+            for dups in pending_duplicates.values():
+                run_pending += len(dups)
         finally:
             if engine is not None:
                 engine.secret_policy = orig_secret_policy

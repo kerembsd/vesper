@@ -1062,12 +1062,22 @@ def plan_drift(updater, vault, state, operations):
 INSTALL_MANIFEST = "vesper-install.json"
 
 
+def _cleanup_mobile_inbox(vault, state, result):
+    """Disable Mobile Inbox and unload its launchd job after uninstall succeeds."""
+    from vesper import mobile_inbox
+    disabled = mobile_inbox.disable_on_uninstall(vault, state)
+    if isinstance(disabled, dict):
+        result["mobile_inbox_disabled"] = True
+
+
 def _uninstall(vault, state, manifest_path, ownership, inactive):
     """Resolve conflicts under the install lock before applying the uninstall journal."""
     updater = _load_tx()
     journal_path = state / "install-journal.json"
     if not manifest_path.exists() and not journal_path.exists():
-        return {"status": "uninstalled", "restored": 0}
+        result = {"status": "uninstalled", "restored": 0}
+        _cleanup_mobile_inbox(vault, state, result)
+        return result
     # Read the record, plan and apply under the updater lock: a concurrent install cannot change
     # the record in between, and a stopped uninstall is finished from its own journal.
     with updater.locked(vault, state):
@@ -1076,7 +1086,9 @@ def _uninstall(vault, state, manifest_path, ownership, inactive):
             if pending.get("direction") != "uninstall":
                 raise ValueError("Pending installation; re-run install.py with the same --vault and --state to finish it")
             updater._recover_locked(vault, state)
-            return dict(pending.get("result") or {"status": "uninstalled"}, resumed=True)
+            result = dict(pending.get("result") or {"status": "uninstalled"}, resumed=True)
+            _cleanup_mobile_inbox(vault, state, result)
+            return result
         if not manifest_path.exists():
             return {"status": "uninstalled", "restored": 0}
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1146,6 +1158,7 @@ def _uninstall(vault, state, manifest_path, ownership, inactive):
                    "hook_ownership": {key: entry["state"] for key, entry in ownership.items() if entry["state"] != "on"}}
         atomic(journal_path, jbytes(journal))
         updater._apply(vault, state, journal)
+    _cleanup_mobile_inbox(vault, state, result)
     return result
 
 
