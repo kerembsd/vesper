@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="Vesper — Local Markdown memory for Claude Code, Codex, and Antigravity">
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#2e2e2a"/>
+    </pattern>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="0.5" y="0.5" width="1199" height="279" rx="16" fill="#21211e" stroke="#343430" stroke-width="1"/>
+  <rect x="1" y="1" width="1198" height="278" rx="15.5" fill="url(#dots)"/>
+
+  <!-- Left column: identity -->
+  <rect x="64" y="58" width="22" height="3" rx="1.5" fill="#d97757"/>
+  <text x="96" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="2.4" fill="#d97757">LOCAL MARKDOWN MEMORY</text>
+
+  <text x="64" y="130" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="54" font-weight="600" letter-spacing="-1.2" fill="#e8e5df">Vesper</text>
+  <text x="64" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#a8a49c">Quiet, local-first memory for Claude Code, Codex, and Antigravity.</text>
+
+  <!-- Subtle pills -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#d4d0c8">
+    <rect x="64" y="200" width="152" height="28" rx="14" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+    <text x="140" y="218" text-anchor="middle">Python 3.11+ stdlib</text>
+
+    <rect x="228" y="200" width="124" height="28" rx="14" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+    <text x="290" y="218" text-anchor="middle">Zero telemetry</text>
+
+    <rect x="364" y="200" width="140" height="28" rx="14" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+    <text x="434" y="218" text-anchor="middle">SHA-256 verified</text>
+  </g>
+
+  <!-- Subtle vertical divider -->
+  <line x1="772" y1="48" x2="772" y2="232" stroke="#30302c" stroke-width="1"/>
+
+  <!-- Right column: 3-box architecture flow -->
+  <!-- Box 1: Vault -->
+  <rect x="820" y="46" width="316" height="50" rx="10" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+  <circle cx="842" cy="71" r="4" fill="#d97757"/>
+  <text x="858" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#e8e5df">Vault</text>
+  <text x="858" y="85" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#a8a49c">*.md — your notes</text>
+
+  <!-- Connector 1 -->
+  <line x1="978" y1="96" x2="978" y2="112" stroke="#d97757" stroke-width="1.5"/>
+  <polyline points="973,108 978,114 983,108" fill="none" stroke="#d97757" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Box 2: State -->
+  <rect x="820" y="115" width="316" height="50" rx="10" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+  <circle cx="842" cy="140" r="4" fill="#d97757"/>
+  <text x="858" y="137" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#e8e5df">State</text>
+  <text x="858" y="154" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#a8a49c">SQLite + caches — outside vault</text>
+
+  <!-- Connector 2 -->
+  <line x1="978" y1="165" x2="978" y2="181" stroke="#d97757" stroke-width="1.5"/>
+  <polyline points="973,177 978,183 983,177" fill="none" stroke="#d97757" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Box 3: Clients -->
+  <rect x="820" y="184" width="316" height="50" rx="10" fill="#2a2a28" stroke="#3d3d38" stroke-width="1"/>
+  <circle cx="842" cy="209" r="4" fill="#d97757"/>
+  <text x="858" y="206" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#e8e5df">Clients</text>
+  <text x="858" y="223" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#a8a49c">Claude · Codex · Antigravity</text>
+</svg>

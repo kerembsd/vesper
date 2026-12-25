@@ -1,10 +1,14 @@
-# Vesper
+<p align="center"><img src="assets/vesper-banner.svg" alt="Vesper — Local Markdown memory for Claude Code, Codex, and Antigravity" width="100%"></p>
 
-**English** | [Türkçe](README.tr.md)
+<p align="center"><strong>English</strong> &middot; <a href="README.tr.md">Türkçe</a> &nbsp;|&nbsp; Python 3.11+ stdlib &nbsp;|&nbsp; Zero dependencies &nbsp;|&nbsp; <a href="LICENSE">MIT License</a></p>
 
-Local Markdown memory for Claude Code, Codex, and Antigravity.
+Local Markdown memory for Claude Code, Codex, and Antigravity. Notes stay in your Obsidian vault while the SQLite index, caches, and runtime state live outside the vault in a separate `--state` directory.
 
-Notes stay in your Obsidian vault. The SQLite index, caches, and runtime state live outside the vault in a separate `--state` directory. Runs on Python 3.11+ standard library with no third-party packages, no telemetry, and no network calls during local operation.
+## Why Vesper
+
+- **Markdown is the source of truth** — notes stay in your Obsidian vault; uninstall leaves every user note untouched.
+- **Strict boundary** — SQLite index, caches, and hook queues live strictly in `--state`, never inside the vault or your code repos.
+- **Verified local retrieval** — SHA-256 checked top-K delivery, `public`/`internal`/`private` visibility gates, secret filtering, and built-in English + Turkish stemming.
 
 ## Install
 
@@ -56,7 +60,7 @@ Run from the vault root. Interactive terminals print compact text (respecting `N
 |---|---|
 | `python3 vesper.py` (`doctor`, `health`) | Health summary (`--verbose` for details, `--json` for scripts) |
 | `python3 vesper.py search [query]` | Offline, read-only local search (interactive prompt without a query) |
-| `python3 vesper.py sync [--search] [--passages]` | Sync Markdown notes. `--search` prepares term counts and the search index. `--passages` also prepares passages for automatic context. |
+| `python3 vesper.py sync [--search] [--passages]` | Sync Markdown notes (`--search` builds search index; `--passages` also warms passages) |
 | `python3 vesper.py context --harness <client> "..."` | Source-backed context lookup (`--no-sync` skips indexing) |
 | `python3 vesper.py note-read / note-edit / note-create` | SHA-256 conflict-protected note access with write-log tracking |
 | `python3 vesper.py receipt ...` | Record an idempotent, source-linked session outcome |

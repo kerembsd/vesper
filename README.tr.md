@@ -1,10 +1,14 @@
-# Vesper
+<p align="center"><img src="assets/vesper-banner.svg" alt="Vesper — Claude Code, Codex ve Antigravity için yerel Markdown hafızası" width="100%"></p>
 
-[English](README.md) | **Türkçe**
+<p align="center"><a href="README.md">English</a> &middot; <strong>Türkçe</strong> &nbsp;|&nbsp; Python 3.11+ stdlib &nbsp;|&nbsp; Sıfır bağımlılık &nbsp;|&nbsp; <a href="LICENSE">MIT Lisansı</a></p>
 
-Claude Code, Codex ve Antigravity için yerel Markdown hafızası.
+Claude Code, Codex ve Antigravity için yerel Markdown hafızası. Notlar Obsidian kasasında kalır; SQLite indeksi, önbellekler ve çalışma durumu kasa dışındaki ayrı `--state` klasöründe tutulur.
 
-Notlar Obsidian kasasında kalır. SQLite indeksi, önbellekler ve çalışma durumu kasa dışındaki ayrı `--state` klasöründe tutulur. Yalnızca Python 3.11+ standart kütüphanesiyle çalışır; üçüncü parti paket, telemetri veya yerel çalışmada ağ çağrısı yoktur.
+## Neden Vesper
+
+- **Tek gerçek kaynak Markdown'dır** — notlar Obsidian kasasında kalır; kaldırma sırasında hiçbir kullanıcı notuna dokunulmaz.
+- **Kesin sınır** — SQLite indeksi, önbellekler ve kanca kuyrukları yalnızca `--state` klasöründe tutulur; kasanın veya kod depolarının içine girmez.
+- **Doğrulanmış yerel arama** — SHA-256 doğrulamalı top-K teslim, `public`/`internal`/`private` görünürlük kapıları, gizli veri filtresi ve yerleşik İngilizce + Türkçe kök/ek duyarlı arama.
 
 ## Kurulum
 
@@ -56,7 +60,7 @@ Kasa kökünden çalıştırılır. Etkileşimli terminallerde kısa metin (`NO_
 |---|---|
 | `python3 vesper.py` (`doctor`, `health`) | Sağlık özeti (ayrıntı için `--verbose`, otomasyon için `--json`) |
 | `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama (sorgusuz etkileşimli istem açar) |
-| `python3 vesper.py sync [--search] [--passages]` | Markdown notlarını eşitler. `--search` kelime sayımlarını ve arama indeksini, `--passages` bunlara ek olarak otomatik bağlam için pasajları hazırlar. |
+| `python3 vesper.py sync [--search] [--passages]` | Markdown notlarını eşitler (`--search` arama indeksini; `--passages` pasajları da hazırlar) |
 | `python3 vesper.py context --harness <istemci> "..."` | Kaynak bağlantılı bağlam araması (`--no-sync` indekslemeyi atlar) |
 | `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı ve yazım kayıtlı not işlemleri |
 | `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum çıktısı kaydı |
