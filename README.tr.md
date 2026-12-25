@@ -2,9 +2,9 @@
 
 [English](README.md) | **Türkçe**
 
-**Claude Code, Codex ve Antigravity için sessiz, hızlı ve yerel-öncelikli ikinci beyin.**
+**Claude Code, Codex ve Antigravity için sessiz ve yerel-öncelikli hafıza.**
 
-Notların kendi Obsidian kasanda düz Markdown olarak kalır. SQLite indeksi, `.pyc` önbelleği ve çalışma durumu kasa dışındaki ayrı `state` klasöründe tutulur; kasan her zaman temiz ve düzenli kalır. Üçüncü parti bağımlılık yoktur (yalnızca Python 3.11+ standart kütüphanesi), telemetri yoktur ve yerel çalışmada dış ağ çağrısı yapılmaz.
+Notların Obsidian kasanda düz Markdown olarak kalır. SQLite indeksi, önbellekler ve çalışma durumu kasa dışındaki ayrı `state` klasöründe tutulur; yalnızca Python 3.11+ standart kütüphanesiyle çalışır, üçüncü parti bağımlılık, telemetri veya dış ağ çağrısı yoktur.
 
 ```text
 Vesper · 1.0.0
@@ -20,33 +20,35 @@ Vesper · 1.0.0
 
 ---
 
-## İlkeler
+## Neden Vesper
 
-- **Görünmeyen motor, keskin yüzey:** Güncelleme bildirimleri yok, sorunsuz durumda uzun uyarı duvarları yok, emoji ve kalabalık yok, kasa içinde `.pyc` dosyası yok. Hızlı yerel kancalar (tur başına ~66–80 ms).
-- **Kaynak bağlantılı hafıza:** Bağlam doğrudan senin Markdown notlarından çekilir, Top-K sonuçları SHA-256 ile doğrulanır, not görünürlüğü (`public` / `internal` / `private`) korunur ve doğrulanabilir oturum kayıtları (receipt) yazılır.
-- **Ezbersiz yerel arama:** Türkçe ve İngilizce için ek/kök duyarlı arama, kapalı-sınıf soru ekleri temizliği, gövde-bazlı pasaj IDF puanlaması, bağlantı yoğunluğu demasyonu ve madde listesi duyarlı pencereleme — kasa-özel tek bir kural yok.
-- **Temiz mimari:** `vesper/` altındaki 71 Python dosyasının tamamı sıkı bir DAG yapısındadır (sıfır döngüsel bağımlılık).
+- **Notların sende kalır.** Diskte düz Markdown; kasa içinde gizli veritabanı veya `.pyc` kalabalığı yok. Kaldırma işlemi yalnızca Vesper dosyalarını siler, notlarına dokunmaz.
+- **Hissettirmeyecek kadar hızlı.** Yerel kancalar tur başına ~66–80 ms sürer. Her şey yolundayken sağlık durumu tek ekrana sığar.
+- **Doğrulanabilir hafıza.** Bağlam doğrudan notlarından okunur, eşleşmeler SHA-256 ile doğrulanır, görünürlük sınırları (`public`, `internal`, `private`) korunur ve kaynak bağlantılı oturum kayıtları (receipt) tutulur.
+- **Tek sade yüzey, her dilde not.** Sistem komutları, şemalar ve başlangıç dosyaları İngilizce ve sadedir. Notların ve sohbetlerin konuştuğun dili takip eder; Türkçe ve İngilizce ek/kök duyarlı arama yerleşiktir.
 
 ---
 
-## Hızlı Kurulum
+## Hızlı Başlangıç
 
-Gereksinim: **Python 3.11+** (yalnızca standart kütüphane, `pip install` gerekmez).
+Gereksinim: **Python 3.11+**. `pip install` gerekmez.
 
 ```sh
-# 1. Kurulumu önizle (hiçbir dosya yazmaz)
+# 1. Yapılacak kurulumu önizle (hiçbir dosya yazmaz)
 python3 -B install.py --vault /yol/kasa --state /yol/state --plan
 
 # 2. Kasaya kur
 python3 -B install.py --vault /yol/kasa --state /yol/state
 
-# 3. İlk indeksi ve pasaj önbelleğini oluştur
+# 3. Arama indeksini ve pasaj önbelleğini oluştur
 (cd /yol/kasa && python3 vesper.py sync --passages)
 ```
 
-### Temiz Kasa Düzeni
+---
 
-Obsidian'da görünen her şey sade, İngilizce ve emojisizdir:
+## Kasa Düzeni
+
+Obsidian'da görünen her şey sade ve okunabilirdir:
 
 ```text
 my-vault/
@@ -61,41 +63,31 @@ my-vault/
     └── Journal.md # Ortak gözlemler ve açık sorular
 ```
 
-Çalışma betikleri ve yönetilen beceriler gizli klasörlerde tutulur: `.agents/skills/{vesper, vesper-doctor, vesper-audit, vesper-import}/SKILL.md` ve `.claude/scripts/vesper/`. Kişi şablonu (`templates/person.md`) isteğe bağlıdır ve varsayılan olarak kapalıdır; açmak için `python3 vesper.py preferences --person-template seed` kullanılır.
+Çıktılar ve günlük notlar düz `knowledge/` ve `daily/` klasörlerinde durur. Çalışma betikleri ve yönetilen beceriler gizli klasörlerde tutulur: `.claude/scripts/vesper/` ve `.agents/skills/{vesper, vesper-doctor, vesper-audit, vesper-import}/SKILL.md`.
 
-### Dil
+İsteğe bağlı ayarlar:
 
-Vesper sistem yüzeyini tek ve sade bir dilde tutarken hafızanın doğal olarak çok dilli kalmasını sağlar:
-
-- **İngilizce sistem katmanı:** Tüm sistem talimatları, CLI çıktıları, hata mesajları, hook’lar, teknik şemalar, `--json` sözleşmeleri ve başlangıç dosya adları her zaman İngilizcedir. Arayüz dili seçimi, otomatik locale algılaması ve `VESPER_LANG` ayarı yoktur.
-- **Doğal sohbet ve hafıza:** Notların, hafıza içeriğin ve ajan yanıtların konuştuğun dili doğal olarak takip eder. Mevcut notlar asla çevrilmez.
-- **Yerleşik Türkçe ve İngilizce arama:** Türkçe ve İngilizce için ek/kök duyarlı arama, normalizasyon ve anlamlı eşleşme desteği ek çeviri çağrısı, model, bağımlılık veya çalışma zamanı yükü olmadan yerleşik olarak korunur.
-- **Farklı dilde notlar (isteğe bağlı):** Notların ile sohbet ettiğin dil farklıysa (ör. sohbet Türkçe, notlar İngilizce), boş aramalarda çeviriyle yeniden denemesi için `python3 vesper.py preferences --note-language en` tanımlayabilirsin.
-
-### Kaldırma
-
-Tüm kullanıcı notlarını koruyarak Vesper dosyalarını temizce kaldırır:
-
-```sh
-python3 -B install.py --vault /yol/kasa --state /yol/state --uninstall
-```
+- `python3 vesper.py preferences --person-template seed` — isteğe bağlı `templates/person.md` şablonunu ekler.
+- `python3 vesper.py preferences --note-language <kod>` — sohbet dilinle not dilin farklıysa (ör. `en`) boş aramaları çeviriyle yeniden dener.
 
 ---
 
 ## Temel Komutlar
 
-Kurulu kasa kökünden çalıştırılır. Etkileşimli terminallerde sade insan çıktısı (`NO_COLOR` destekli), boru/otomasyon veya `--json` ile kararlı JSON çıktısı verir.
+Kurulu kasa kökünden çalıştırılır. Etkileşimli terminallerde sade metin (`NO_COLOR` destekli), boru/otomasyon veya `--json` ile kararlı JSON döner.
 
 | Komut | Ne yapar |
 |---|---|
-| `python3 vesper.py` *(veya `doctor`, `health`)* | Tek ekranlık sade sağlık kartı (ayrıntı için `--verbose`, otomasyon için `--json`) |
-| `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama (sorgusuz çalıştırılırsa etkileşimli `search ›` kipi) |
-| `python3 vesper.py sync [--passages]` | Markdown notlarını SQLite indeksine eşitler; isteğe bağlı pasaj önbelleğini hazırlar |
-| `python3 vesper.py context --harness <istemci> "..."` | Ajanların kullandığı kaynak bağlantılı bağlam çekimi (`--no-sync` ile salt-okunur hız) |
-| `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı ve yazım kayıtlı güvenli not işlemleri |
-| `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum iş kaydı |
-| `python3 vesper.py companion-compact` | Eski `Session.md` / `Threads.md` kayıtlarını tek karakter silmeden `memory/Archive/` altına taşır |
-| `python3 vesper.py link / unlink / status` | Kasa dışındaki kod depolarını (ör. `~/Projects/<proje>`) kasaya köprüler |
+| `python3 vesper.py` *(veya `doctor`, `health`)* | Tek ekranlık sağlık kartı (ayrıntı için `--verbose`, otomasyon için `--json`) |
+| `python3 vesper.py search [sorgu]` | Çevrimdışı, salt-okunur yerel arama (sorgusuz etkileşimli istem açar) |
+| `python3 vesper.py sync [--passages]` | Markdown notlarını SQLite indeksine eşitler; isteğe bağlı pasaj önbelleğini ısıtır |
+| `python3 vesper.py context --harness <istemci> "..."` | Ajan için kaynak bağlantılı bağlam çeker (`--no-sync` indekslemeyi atlar) |
+| `python3 vesper.py note-read / note-edit / note-create` | SHA-256 çakışma korumalı ve yazım kayıtlı not işlemleri |
+| `python3 vesper.py receipt ...` | Tekrarlanabilir (idempotent), kaynak bağlantılı oturum çıktısı kaydeder |
+| `python3 vesper.py companion-compact` | Eski `Session.md` / `Threads.md` kayıtlarını `memory/Archive/` altına taşır |
+| `python3 vesper.py link / unlink / status` | Dış kod depolarını Gate üzerinden bağlar (`gate setup` kancaları kurar) |
+| `python3 vesper.py recap --human` | Sade günlük özet (daha uzun aralık için `--days N`) |
+| `python3 vesper.py learn --review` | Bekleyen öğrenimleri inceler (`--json` veya `--human`) |
 | `python3 vesper.py jev status` | İsteğe bağlı harici Jev danışmanı (varsayılan kapalı, kapalıyken 0 ms yük) |
 
 Arama örnekleri:
@@ -106,7 +98,7 @@ python3 vesper.py search --client claude --limit 5 --project "Vesper" "performan
 python3 vesper.py search --json "yerel arama"
 ```
 
-Bağımsız salt-okunur başlatıcı (macOS’ta çift tıklanan `search/Search.command` dosyası da bunu kullanır):
+Bağımsız salt-okunur arama (macOS'ta `search/Search.command` dosyası da bunu çalıştırır):
 
 ```sh
 python3 search/local_search.py --vault /yol/kasa "sorgu"
@@ -114,35 +106,24 @@ python3 search/local_search.py --vault /yol/kasa "sorgu"
 
 ---
 
-## Kasa ve Proje Sınırı
+## Projeler ve Kod Sınırı
 
-- **Notlar ve kararlar** Obsidian kasanda (`<kasa>/`) yaşar; proje notları `projects/<proje>/`, kalıcı kavramlar `knowledge/` altında durur.
-- **Uygulama kodları ve Git depoları** kasa dışında (`~/Projects/<proje>/`) durur ve `vesper.py link` ile kasaya bağlanır.
-- **SQLite indeksi, kanca kuyrukları ve `pycache`** yalnızca harici `--state` klasöründe tutulur.
+- **Notlar ve kararlar** Obsidian kasanda (`projects/<proje>/` ve `knowledge/`) durur.
+- **Kaynak kodu ve Git depoları** kasa dışında (`~/Projects/<uygulama>/`) durur ve `vesper.py link` ile bağlanır.
+- **SQLite indeksi, kanca kuyrukları ve önbellekler** yalnızca harici `--state` klasöründe tutulur.
 
 ---
 
-## Depo Düzeni
+## Kaldırma
 
-```text
-vesper/
-├── LICENSE
-├── README.md
-├── README.tr.md
-├── VERSION        # Sürüm damgası (1.0.0)
-├── install.py     # Kurulum, önizleme (--plan) ve kaldırma aracı
-├── search/
-│   ├── Search.command
-│   └── local_search.py
-├── skills/
-│   ├── vesper.md
-│   ├── vesper-doctor.md
-│   ├── vesper-audit.md
-│   └── vesper-import.md
-├── vesper/        # Standart kütüphaneli Python paketi (71 dosya, sıkı DAG)
-└── tests/         # Birim, yaşam döngüsü, arama, güvenlik ve eşzamanlılık testleri
+Tüm notlarını koruyarak yalnızca Vesper dosyalarını kaldırır:
+
+```sh
+python3 -B install.py --vault /yol/kasa --state /yol/state --uninstall
 ```
+
+---
 
 ## Lisans
 
-[MIT](LICENSE) — [Avenox Beyin 3.30.0](https://github.com/avenoxai/avenoxbeyin/tree/v3.30.0) temel alınarak bağımsızlaştırılmıştır; tüm dış sürüm güncelleyicileri kaldırılmıştır.
+[MIT](LICENSE) — [Avenox Beyin 3.30.0](https://github.com/avenoxai/avenoxbeyin/tree/v3.30.0) temel alınarak bağımsızlaştırılmıştır.

@@ -2,9 +2,9 @@
 
 **English** | [Türkçe](README.tr.md)
 
-**Quiet, fast, local-first second brain for Claude Code, Codex, and Antigravity.**
+**A quiet, local-first memory for Claude Code, Codex, and Antigravity.**
 
-Your notes stay in your own Obsidian vault as plain Markdown. The SQLite index, `.pyc` cache, and runtime state live completely outside the vault in a dedicated `state` directory — keeping your vault clean, portable, and clutter-free. Zero third-party dependencies (Python 3.11+ standard library only), zero telemetry, and zero external network calls during local operation.
+Your notes stay in your Obsidian vault as plain Markdown. The SQLite index, caches, and runtime state live outside the vault in a separate `state` directory — powered strictly by Python 3.11+ standard library, with zero third-party dependencies, zero telemetry, and no external network calls.
 
 ```text
 Vesper · 1.0.0
@@ -20,33 +20,35 @@ Vesper · 1.0.0
 
 ---
 
-## Principles
+## Why Vesper
 
-- **Invisible engine, sharp surface:** No update nag banners, no diagnostic walls when healthy, zero emojis, zero clutter, and zero `.pyc` files inside your vault. Fast local hooks (~66–80 ms per turn).
-- **Source-backed memory:** Retrieval reads directly from your Markdown notes, verifies Top-K matches with SHA-256, respects note visibility (`public` / `internal` / `private`), and records verifiable session receipts.
-- **High-signal local retrieval:** Morphology-aware stemming (English and Turkish), body-based passage IDF, link-density demotion, and bullet-list-aware windowing — zero vault-specific rules.
-- **Clean architecture:** All 71 Python files in `vesper/` form a strict DAG (zero circular imports).
+- **Your notes stay yours.** Plain Markdown on disk, no lock-in, no hidden database inside your vault, and no `.pyc` clutter. Uninstall removes only Vesper files and never touches your notes.
+- **Fast enough to disappear.** Local hooks stay out of your way (~66–80 ms per turn). When everything is healthy, status fits in one quiet screen.
+- **Memory you can verify.** Retrieval reads directly from your notes, verifies matches with SHA-256, respects visibility (`public`, `internal`, `private`), and records source-linked receipts.
+- **One clean surface, any language.** System commands, schemas, and starter files stay in plain English. Your notes and conversations follow the language you speak, with built-in morphology-aware search for both English and Turkish.
 
 ---
 
-## Quickstart
+## Get Started
 
-Requires **Python 3.11+** (standard library only, no `pip install`).
+Requires **Python 3.11+**. No `pip install` needed.
 
 ```sh
-# 1. Preview installation (writes nothing)
+# 1. Preview what will be written (changes nothing)
 python3 -B install.py --vault /path/to/vault --state /path/to/state --plan
 
 # 2. Install into your vault
 python3 -B install.py --vault /path/to/vault --state /path/to/state
 
-# 3. Build the initial index and passage cache
+# 3. Build the search index and passage cache
 (cd /path/to/vault && python3 vesper.py sync --passages)
 ```
 
-### Fresh Vault Layout
+---
 
-Everything visible in Obsidian is clean, English, and emoji-free:
+## Inside Your Vault
+
+Everything visible in Obsidian is minimal and readable:
 
 ```text
 my-vault/
@@ -56,46 +58,36 @@ my-vault/
 └── memory/
     ├── Core.md    # Identity and lasting preferences
     ├── Rules.md   # Cross-cutting rules loaded every session
-    ├── Session.md # Active session handoff card (limit 3,000 chars)
+    ├── Session.md # Current session handoff card (limit 3,000 chars)
     ├── Threads.md # Active and closed threads (limit 8,000 chars)
     └── Journal.md # Shared observations and open questions
 ```
 
-Runtime scripts and managed skills live in hidden folders: `.agents/skills/{vesper, vesper-doctor, vesper-audit, vesper-import}/SKILL.md` and `.claude/scripts/vesper/`. The person template (`templates/person.md`) is optional and off by default; opt in with `python3 vesper.py preferences --person-template seed`.
+Synced outcomes and daily notes use flat `knowledge/` and `daily/` folders. Runtime code and managed skills stay tucked inside hidden folders: `.claude/scripts/vesper/` and `.agents/skills/{vesper, vesper-doctor, vesper-audit, vesper-import}/SKILL.md`.
 
-### Language
+Optional settings:
 
-Vesper keeps system surfaces simple and predictable in one language while letting your memory stay naturally multilingual:
-
-- **English system layer:** All system instructions, CLI outputs, error messages, hooks, technical schemas, `--json` contracts, and starter filenames are always in English — with no UI language selection, automatic locale detection, or `VESPER_LANG` setting.
-- **Natural conversation & memory:** Your notes, memory content, and agent replies naturally follow the language you speak. Existing notes are never auto-translated.
-- **Built-in Turkish & English search:** Morphology-aware normalization, stemming, and matching for both Turkish and English stay built in with zero extra translation calls, models, dependencies, or runtime overhead.
-- **Cross-language notes (optional):** If your notes are in a different language than the one you chat in, set `python3 vesper.py preferences --note-language <code>` (e.g. `en`) so empty searches retry with translated terms.
-
-### Uninstall
-
-Removes Vesper files cleanly while preserving all of your notes:
-
-```sh
-python3 -B install.py --vault /path/to/vault --state /path/to/state --uninstall
-```
+- `python3 vesper.py preferences --person-template seed` — adds an optional `templates/person.md` template.
+- `python3 vesper.py preferences --note-language <code>` — retries empty searches with translated terms when your notes use a different language than your chat (e.g. `en`).
 
 ---
 
-## Core Commands
+## Everyday Commands
 
-Run from your installed vault root. Interactive terminals display compact, minimal formatting (respecting `NO_COLOR`); pipes and `--json` return stable machine-readable JSON.
+Run from your installed vault root. Interactive terminals render compact text (respecting `NO_COLOR`); pipes and `--json` return stable JSON.
 
 | Command | Purpose |
 |---|---|
-| `python3 vesper.py` *(or `doctor`, `health`)* | Compact single-screen health card (`--verbose` for full details, `--json` for automation) |
-| `python3 vesper.py search [query]` | Offline, read-only local search (interactive `search ›` REPL when run without a query) |
-| `python3 vesper.py sync [--passages]` | Sync Markdown notes into SQLite and optionally warm the passage cache |
-| `python3 vesper.py context --harness <client> "..."` | Agent-facing source-backed context retrieval (`--no-sync` for read-only speed) |
-| `python3 vesper.py note-read / note-edit / note-create` | SHA-256 conflict-protected note operations with write-log tracking |
-| `python3 vesper.py receipt ...` | Idempotent, source-linked session outcome record |
-| `python3 vesper.py companion-compact` | Archive older `Session.md` / `Threads.md` entries verbatim into `memory/Archive/` |
-| `python3 vesper.py link / unlink / status` | Bridge external code repositories (e.g. `~/Projects/<app>`) to your vault *(Turkish aliases: `bagla` / `ayir` / `durum`)* |
+| `python3 vesper.py` *(or `doctor`, `health`)* | Single-screen health card (`--verbose` for details, `--json` for scripts) |
+| `python3 vesper.py search [query]` | Offline, read-only local search (opens an interactive prompt without a query) |
+| `python3 vesper.py sync [--passages]` | Sync Markdown notes to SQLite and optionally warm the passage cache |
+| `python3 vesper.py context --harness <client> "..."` | Retrieve source-backed context for an agent (`--no-sync` skips indexing) |
+| `python3 vesper.py note-read / note-edit / note-create` | SHA-256 conflict-protected note access with write-log tracking |
+| `python3 vesper.py receipt ...` | Record an idempotent, source-linked session outcome |
+| `python3 vesper.py companion-compact` | Archive older `Session.md` / `Threads.md` entries into `memory/Archive/` |
+| `python3 vesper.py link / unlink / status` | Connect external code repositories via Gate (`gate setup` configures hooks) |
+| `python3 vesper.py recap --human` | Plain-language daily summary (`--days N` for longer ranges) |
+| `python3 vesper.py learn --review` | Review pending learnings (`--json` or `--human`) |
 | `python3 vesper.py jev status` | Optional external Jev advisor (off by default; 0 ms overhead when off) |
 
 Search examples:
@@ -106,7 +98,7 @@ python3 vesper.py search --client claude --limit 5 --project "Vesper" "latency"
 python3 vesper.py search --json "local retrieval"
 ```
 
-Standalone read-only launcher (also powers double-click `search/Search.command` on macOS):
+Standalone read-only search (also powers `search/Search.command` on macOS):
 
 ```sh
 python3 search/local_search.py --vault /path/to/vault "query"
@@ -114,35 +106,24 @@ python3 search/local_search.py --vault /path/to/vault "query"
 
 ---
 
-## Vault & Project Boundary
+## Projects & Code
 
-- **Notes & decisions** stay inside your Obsidian vault (`<vault>/`), with project notes under `projects/<project>/` and lasting concepts under `knowledge/`.
-- **Application code & Git repositories** stay outside the vault (e.g. `~/Projects/<project>/`) and connect through `vesper.py link`.
-- **SQLite index, hook queues, and `pycache`** live strictly in the external `--state` directory.
+- **Notes and decisions** live in your Obsidian vault (`projects/<project>/` and `knowledge/`).
+- **Source code and Git repos** live outside the vault (e.g. `~/Projects/<app>/`) and connect through `vesper.py link`.
+- **SQLite index, hook queues, and caches** live strictly in the external `--state` directory.
 
 ---
 
-## Repository Layout
+## Uninstall
 
-```text
-vesper/
-├── LICENSE
-├── README.md
-├── README.tr.md
-├── VERSION        # Release stamp (1.0.0)
-├── install.py     # Installer, preview (--plan), and uninstall
-├── search/
-│   ├── Search.command
-│   └── local_search.py
-├── skills/
-│   ├── vesper.md
-│   ├── vesper-doctor.md
-│   ├── vesper-audit.md
-│   └── vesper-import.md
-├── vesper/        # Stdlib-only Python package (71 files, strict DAG)
-└── tests/         # Unit, lifecycle, retrieval, security, and concurrency tests
+Removes Vesper files while keeping all of your notes intact:
+
+```sh
+python3 -B install.py --vault /path/to/vault --state /path/to/state --uninstall
 ```
+
+---
 
 ## License
 
-[MIT](LICENSE) — independently built from [Avenox Beyin 3.30.0](https://github.com/avenoxai/avenoxbeyin/tree/v3.30.0) with all upstream updaters removed.
+[MIT](LICENSE) — originally derived from [Avenox Beyin 3.30.0](https://github.com/avenoxai/avenoxbeyin/tree/v3.30.0).
