@@ -20,6 +20,7 @@ No auto-updater is included. Upgrades and rollbacks are explicit manual steps do
 - Project templates receive runtime timestamps. Direct agent editor writes trigger a warning; external user edits and historical unknown dates remain untouched by sync.
 - Preserve original creation times, actual event dates, no-op/idempotent behavior and exact undo history. No new runtime dependencies.
 - Seven regression tests cover these paths; canonical temporary paths keep macOS CI portable.
+- Doctor now explains that pending session events are normally processed by the Stop hook, instead of incorrectly recommending source sync. A real-queue regression test checks both output modes without adding work to sync.
 
 Upgrade from the verified release ZIP using the manual upgrade procedure in [INSTALL.md](INSTALL.md). Back up the vault and outside-vault state first.
 

@@ -851,7 +851,7 @@ def _doctor_actionable_lines(result, py_cmd):
     issues += damaged_file_lines(result)
     issues += parts_held_lines(result)
     if (result.get('pending_events') or 0) > 0:
-        issues.append(f"{result['pending_events']} pending session event(s) → {py_cmd} vesper.py sync")
+        issues.append(f"{result['pending_events']} pending session event(s): normally processed by the Stop hook at turn end. If they persist after the turn, check hook health (--verbose).")
     if result.get('quarantined_hook_events'):
         issues.append(f"{result['quarantined_hook_events']} malformed hook event(s) quarantined (state/hook-queue/*.invalid)")
     if result.get('hook-error.json'):
@@ -1318,7 +1318,7 @@ def human_result(result, command, installed_version=None, *, verbose=False, vaul
         labels = {
             'never_seen': 'No real client session observed yet; tracking starts on your first conversation (Codex and Antigravity require trust approval first).',
             'observed_metadata': 'Session events are being observed normally.',
-            'pending': 'Pending session events are waiting to be processed; sync with: ' + py_cmd + ' vesper.py sync',
+            'pending': 'Pending session events are normal during an active turn; the Stop hook processes them. Source sync does not drain this queue.',
             'needs_attention': 'An issue needs attention; details are listed below.',
         }
         lines = [

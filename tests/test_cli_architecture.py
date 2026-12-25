@@ -111,6 +111,37 @@ class CliArchitectureTest(unittest.TestCase):
             text = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("beyin_v3_import_guard.py", text, rel)
 
+    def test_doctor_pending_events_guidance_matches_real_queue(self) -> None:
+        from vesper.hook_impl import enqueue_event
+
+        with tempfile.TemporaryDirectory(prefix="vesper-doctor-queue-") as tmp:
+            root = Path(tmp).resolve()
+            home, vault, state = root / "home", root / "vault", root / "state"
+            (home / "tmp").mkdir(parents=True)
+            vault.mkdir()
+            env = _clean_env(home)
+            install = _run([sys.executable, "-B", str(INSTALL), "--vault", str(vault), "--state", str(state)], cwd=REPO_ROOT, env=env)
+            self.assertEqual(install.returncode, 0, install.stderr)
+            key = enqueue_event(vault, state, {"hook_event_name": "UserPromptSubmit", "session_id": "doctor-test", "prompt": "Check queue"}, "antigravity")
+            pending = state / "hook-queue" / (key + ".json")
+            self.assertTrue(pending.is_file())
+            cli = [sys.executable, "-B", str(vault / "vesper.py")]
+            for args in (["--human", "doctor"], ["--human", "doctor", "--verbose"]):
+                report = _run(cli + args, cwd=vault, env=env)
+                self.assertEqual(report.returncode, 0, report.stderr)
+                self.assertIn("Stop hook", report.stdout)
+                self.assertNotIn("vesper.py sync", report.stdout)
+                self.assertTrue(pending.is_file())
+            synced = _run(cli + ["sync", "--json"], cwd=vault, env=env)
+            self.assertEqual(synced.returncode, 0, synced.stderr)
+            self.assertTrue(pending.is_file(), "Regular source sync must not process session events")
+            drained = _run([sys.executable, "-B", str(vault / ".claude" / "scripts" / "vesper_hook.py"), "--vault", str(vault), "--state", str(state), "--harness", "antigravity", "--drain-queue"], cwd=vault, env=env)
+            self.assertEqual(drained.returncode, 0, drained.stderr)
+            self.assertFalse(pending.exists())
+            report = _run(cli + ["doctor", "--json"], cwd=vault, env=env)
+            self.assertEqual(report.returncode, 0, report.stderr)
+            self.assertEqual(json.loads(report.stdout)["pending_events"], 0)
+
     def test_cli_english_only_under_turkish_locale_and_leading_flags(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="vesper-test-cli-"))
         try:
