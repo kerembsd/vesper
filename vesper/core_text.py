@@ -1277,6 +1277,8 @@ _SUFFIXES = (
     ("din", 4, "verb_voiced"), ("dun", 4, "verb_voiced"),
     ("ir", 5, "aorist"), ("ur", 5, "aorist"),
     ("imiz", 4, "consonant"), ("umuz", 4, "consonant"), ("iniz", 4, "consonant"), ("unuz", 4, "consonant"),
+    ("ndaki", 5, "vowel"), ("ndeki", 5, "vowel"),
+    ("taki", 4, "voiceless"), ("teki", 4, "voiceless"), ("daki", 4, "voiced"), ("deki", 4, "voiced"),
     ("nden", 5, "vowel"), ("ndan", 5, "vowel"),
     ("ten", 4, "voiceless"), ("tan", 4, "voiceless"), ("den", 4, "voiced"), ("dan", 4, "voiced"),
     ("nin", 5, "vowel"), ("nun", 5, "vowel"), ("nde", 5, "vowel"), ("nda", 5, "vowel"),
@@ -1367,6 +1369,12 @@ def _harmonizes(stem, suffix):
     return True
 
 
+_S_FINAL_STEMS = frozenset({
+    "adres", "servis", "ofis", "kafes", "nefes", "stres", "polis", "proses",
+    "ekspres", "otobus", "kampus", "virus", "nufus", "maas", "makas", "kumas",
+})
+
+
 @functools.lru_cache(maxsize=16384)
 def _stem(word):
     last = ""
@@ -1379,6 +1387,8 @@ def _stem(word):
             break
         for suffix, floor, gate in _SUFFIXES_BY_LAST.get(word[-1], ()):
             if not word.endswith(suffix):
+                continue
+            if suffix in ("si", "su") and word[:-1] in _S_FINAL_STEMS:
                 continue
             stem = word[:-len(suffix)]
             if len(stem) < floor or not _attaches(stem, gate) or not _harmonizes(stem, suffix):
@@ -1484,9 +1494,29 @@ def _compound_spans(text):
             yield compound.start(), end, joined, parts
 
 
+_GROUPED_NUMBER = re.compile(r"(?<![a-z0-9])\d{1,3}(?:([.,])\d{3})+(?![a-z0-9])")
+_SPACE_COMPOUNDS = re.compile(
+    r"\b("
+    r"veri\s+taban|alt\s+yap|ust\s+yap|ana\s+sayfa|geri\s+bildirim|"
+    r"cevrim\s+ici|cevrim\s+disi|acik\s+kaynak|yapay\s+zeka|"
+    r"is\s+akis|on\s+yuz|arka\s+yuz|kullanici\s+ad"
+    r")([a-z0-9]*)\b"
+)
+
+
+def _normalize_grouped_numbers(text):
+    """Strip thousands separators (18.500 / 18,500 -> 18500) without touching decimals like 3.35."""
+    return _GROUPED_NUMBER.sub(lambda m: m.group(0).replace(m.group(1), ""), text)
+
+
+def _normalize_space_compounds(text):
+    """Join common Turkish open/closed compounds while preserving trailing suffixes."""
+    return _SPACE_COMPOUNDS.sub(lambda m: re.sub(r"\s+", "", m.group(1)) + m.group(2), text)
+
+
 def _token_counts(text):
     """Stem -> occurrence count; the keys are exactly _tokens(text)."""
-    text = _fold(text)
+    text = _normalize_space_compounds(_normalize_grouped_numbers(_fold(text)))
     counts = Counter(map(_stem, re.findall(r"[a-z0-9]+", text)))
     for joined, _parts in _compounds(text):
         counts[_stem(joined)] += 1

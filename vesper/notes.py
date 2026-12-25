@@ -791,13 +791,7 @@ def _apply(engine, request, committed, finalize=None):
                 new_meta = {}
             explicit_id = new_meta.get('id') if isinstance(new_meta, dict) else None
             if isinstance(explicit_id, str) and explicit_id.strip():
-                with engine.store._connect() as db:
-                    existing_src = db.execute('SELECT source FROM markdown_sources WHERE id=?', (explicit_id,)).fetchone()
-                    if existing_src is None:
-                        existing_row = db.execute('SELECT payload FROM records WHERE id=?', (explicit_id,)).fetchone()
-                        existing_src = (json.loads(existing_row[0]).get('source'),) if existing_row else None
-                if existing_src is not None and existing_src[0] != source:
-                    raise ValueError(f'record id {explicit_id!r} already exists in another source')
+                engine._assert_unique_record_id(explicit_id, exclude_source=source)
         else:
             if has_body:
                 raise ValueError('existing source requires nonempty targeted edits, not '
@@ -848,6 +842,31 @@ def _apply(engine, request, committed, finalize=None):
         # reject a secret-bearing result instead of silently rewriting its anchors.
         if engine._protect(text)[1]:
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+        # Validate frontmatter, schema, surrogates, and ID uniqueness before writing to disk.
+        if not _index_excluded(engine, source):
+            from vesper.util import _has_conflict_markers
+            from vesper.frontmatter import FRONTMATTER_TOO_DEEP, _parse_frontmatter
+            from vesper.core_text import _check_record_depth, _json
+            if _has_conflict_markers(text):
+                raise ValueError('unresolved git conflict markers; resolve the merge before note-edit')
+            try:
+                cand_meta, cand_body, _pw, _ = _parse_frontmatter(text)
+                _check_record_depth(cand_meta, 'frontmatter')
+            except RecursionError:
+                raise ValueError(FRONTMATTER_TOO_DEEP) from None
+            if cand_meta.get('kind') == 'task' and cand_body.lstrip().startswith('---'):
+                raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
+            if cand_meta.get('kind') != 'receipt' and cand_meta.get('generated') is not True:
+                cand_record = dict(cand_meta, source=source, text=cand_body)
+                cand_record.setdefault('id', 'md-' + _hash(source)[:24])
+                cand_record.setdefault('kind', 'note')
+                cand_record = engine.store._validate(cand_record, _raw_bytes=updated)
+                try:
+                    _json(cand_record).encode('utf-8')
+                except UnicodeEncodeError:
+                    raise ValueError('frontmatter holds a lone surrogate escape (such as \\ud800); '
+                                     'write the intended character instead') from None
+                engine._assert_unique_record_id(cand_record['id'], exclude_source=source)
         path.parent.mkdir(parents=True, exist_ok=True)
         path = source_path(engine, source)
         with staged_note(path, updated, expected_exists=raw is not None) as publish:

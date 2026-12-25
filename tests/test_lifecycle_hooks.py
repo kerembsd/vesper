@@ -217,13 +217,22 @@ class LifecycleHooksTest(unittest.TestCase):
         # English `gate setup` writes vesper_bridge.py (never beyin/bridge.py or vesper/bridge.py)
         setup = _run([sys.executable, "-B", str(self.vault / "vesper.py"), "gate", "setup", "--json"], cwd=self.vault, env=self.env)
         self.assertEqual(setup.returncode, 0, setup.stderr)
+        import base64
+        import re
+
+        def _expand_encoded_commands(raw_text: str) -> str:
+            parts = [raw_text]
+            for encoded in re.findall(r"-EncodedCommand\s+([A-Za-z0-9+/=]+)", raw_text):
+                parts.append(base64.b64decode(encoded).decode("utf-16-le"))
+            return "\n".join(parts)
+
         for cfg_path in (
             self.home / ".claude" / "settings.json",
             self.home / ".codex" / "hooks.json",
             self.home / ".gemini" / "config" / "hooks.json",
         ):
             self.assertTrue(cfg_path.is_file(), f"missing {cfg_path}")
-            text = cfg_path.read_text(encoding="utf-8")
+            text = _expand_encoded_commands(cfg_path.read_text(encoding="utf-8"))
             self.assertIn("vesper_bridge.py", text)
             self.assertNotIn("beyin/bridge.py", text)
             self.assertNotIn("vesper/bridge.py", text)

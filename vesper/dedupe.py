@@ -16,9 +16,9 @@ session end. A separate boolean marks a learning review hint that reached this s
 saving the source or claim. Older releases ignore these keys and still read the records.
 
 Turn context is passage based (#83): one long note answers different prompts with different windows
-under the same id and sha. A window is keyed by the hash of its first WINDOW_PREFIX characters, which
-budget clipping never touches (the smallest excerpt keeps 150), so another section of a note already
-seen is still delivered while the same window, clipped or not, is held back.
+under the same id and sha. A window is keyed by the hash of its full text, so two distinct passages
+that share a long opening prefix are never collapsed into one; full-note delivery is tracked separately
+via `full: true`.
 The ledger keeps at most MAX_RECORDS ids and MAX_WINDOWS windows per id (oldest dropped first), so it
 never outgrows MAX_FILE_BYTES and silently resets; session files older than MAX_AGE_SECONDS are pruned
 on write.
@@ -127,7 +127,7 @@ def is_enabled(state):
 def _window(record):
     text = record.get('text')
     text = text if isinstance(text, str) else ''
-    return hashlib.sha256(text[:WINDOW_PREFIX].encode('utf-8')).hexdigest()[:16]
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
 
 
 def receipt_key(receipt):

@@ -228,7 +228,7 @@ class MemoryStore:
             raise ValueError("source belongs to a nested Git repository")
         return relative
 
-    def _validate(self, record, *, _resolved_source=None):
+    def _validate(self, record, *, _resolved_source=None, _raw_bytes=None):
         if not isinstance(record, dict):
             raise ValueError("record must be an object")
         _check_record_depth(record)
@@ -239,8 +239,23 @@ class MemoryStore:
             raise ValueError("record text required")
         # Sync shares its checked realpath; still recheck existence/type and reread
         # the source here so edits during the scan cannot validate stale bytes.
-        record["source"] = self._source(record.get("source"), _resolved=_resolved_source)
-        record["source_sha256"] = hashlib.sha256((self.vault_root / record["source"]).read_bytes()).hexdigest()
+        if _raw_bytes is not None:
+            raw_source = record.get("source")
+            if not isinstance(raw_source, str) or not raw_source.strip():
+                raise ValueError("relative source path required")
+            candidate = Path(raw_source)
+            if candidate.is_absolute() or ".." in candidate.parts:
+                raise ValueError("relative source path required")
+            resolved = (self.vault_root / candidate).resolve()
+            if not resolved.is_relative_to(self.vault_root):
+                raise ValueError("source outside vault")
+            if inside_nested_checkout(self.vault_root, resolved):
+                raise ValueError("source belongs to a nested Git repository")
+            record["source"] = candidate.as_posix()
+            record["source_sha256"] = hashlib.sha256(_raw_bytes).hexdigest()
+        else:
+            record["source"] = self._source(record.get("source"), _resolved=_resolved_source)
+            record["source_sha256"] = hashlib.sha256((self.vault_root / record["source"]).read_bytes()).hexdigest()
         current = record.get("updated_at")
         if current is None or (isinstance(current, str) and not current.strip()):
             # Obsidian templates date notes as updated/modified, so without these the
@@ -267,6 +282,18 @@ class MemoryStore:
                     if re.match(r"^\d{4}-\d{2}-\d{2}", v):
                         record["updated_at"] = v
                         break
+        # Obsidian templates commonly emit empty YAML keys (e.g. `project:`, `kind:`,
+        # `status:`, `updated_at:`) which parse as None. Drop empty optional fields and
+        # default an empty kind to "note", while never relaxing privacy or trust fields.
+        for field in ("project", "status", "updated_at", "created_at", "due_at"):
+            if field in record:
+                val = record[field]
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    record.pop(field, None)
+        if "kind" in record:
+            kind_val = record["kind"]
+            if kind_val is None or (isinstance(kind_val, str) and not kind_val.strip()):
+                record["kind"] = "note"
         for field in ("project", "kind", "status", "updated_at"):
             if field in record and not isinstance(record[field], str):
                 raise ValueError(field + " must be a string")

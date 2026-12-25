@@ -348,6 +348,212 @@ class SecurityHardeningTest(unittest.TestCase):
             else:
                 os.environ["VESPER_PYCACHE_DIR"] = old_env
 
+    def test_9_unindexed_duplicate_id_and_existing_note_edit_collision(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.notes import apply as edit_note
+
+        (self.vault / "knowledge").mkdir(parents=True, exist_ok=True)
+        (self.vault / "tasks").mkdir(parents=True, exist_ok=True)
+        engine = SyncEngine(self.vault, self.state)
+
+        # Unindexed file added directly in Obsidian (not yet synced)
+        obs_note = self.vault / "knowledge/obs.md"
+        obs_note.write_text('---\n{"id": "obs-unindexed-1", "title": "Obsidian Note"}\n---\nHello.\n', encoding="utf-8")
+
+        # note_create with same ID must fail BEFORE writing second file
+        dup_note = self.vault / "knowledge/dup.md"
+        with self.assertRaises(ValueError):
+            engine.note_create("knowledge/dup.md", "Dup body.", {"id": "obs-unindexed-1"})
+        self.assertFalse(dup_note.exists())
+
+        # task_create with same ID must fail BEFORE writing task file
+        dup_task = self.vault / "tasks/dup-task.md"
+        with self.assertRaises(ValueError):
+            engine.task_create("tasks/dup-task.md", "Dup task.", {"id": "obs-unindexed-1", "owner": "kerem", "status": "active"})
+        self.assertFalse(dup_task.exists())
+
+        # note_edit (new file) with same ID must fail BEFORE writing
+        dup_edit_new = self.vault / "knowledge/dup-new.md"
+        with self.assertRaises(ValueError):
+            edit_note(engine, {
+                "source": "knowledge/dup-new.md",
+                "expected_sha256": None,
+                "content": '---\n{"id": "obs-unindexed-1"}\n---\nDup new.\n',
+            })
+        self.assertFalse(dup_edit_new.exists())
+
+        # note_edit (existing file) changing its ID to collide with obs_note must fail BEFORE writing
+        engine.note_create("knowledge/other.md", "Other body.", {"id": "other-id"})
+        other_read = engine.note_read("knowledge/other.md")
+        with self.assertRaises(ValueError):
+            edit_note(engine, {
+                "source": "knowledge/other.md",
+                "expected_sha256": other_read["sha256"],
+                "edits": [{"old": '"id": "other-id"', "new": '"id": "obs-unindexed-1"'}],
+            })
+        self.assertIn('"id": "other-id"', (self.vault / "knowledge/other.md").read_text(encoding="utf-8"))
+        # Both obs.md and other.md remain cleanly indexable
+        engine.sync()
+        with engine.store._connect() as db:
+            ids = {row[0] for row in db.execute("SELECT id FROM records")}
+        self.assertIn("obs-unindexed-1", ids)
+        self.assertIn("other-id", ids)
+
+    def test_10_secret_filter_redacts_all_frontmatter_fields(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.preferences import save as save_prefs
+
+        save_prefs(self.vault, {"secret_filter": True})
+        fake_key = "sk-" + "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+        engine = SyncEngine(self.vault, self.state)
+
+        engine.note_create(
+            "knowledge/meta-secret.md",
+            "Clean body text.",
+            {
+                "title": f"Safe title",
+                "project": "atlas",
+                "aliases": [f"alias-{fake_key}"],
+                "api_key": fake_key,
+                "custom_nested": {"token": fake_key},
+            },
+        )
+        disk_text = (self.vault / "knowledge/meta-secret.md").read_text(encoding="utf-8")
+        self.assertNotIn(fake_key, disk_text)
+        self.assertIn('"project": "atlas"', disk_text)
+        self.assertIn("[REDACTED]", disk_text)
+
+    def test_11_invalid_note_edit_rejected_before_disk_write(self) -> None:
+        from vesper.sync import SyncEngine
+        from vesper.notes import apply as edit_note
+
+        engine = SyncEngine(self.vault, self.state)
+        engine.note_create("knowledge/typed.md", "Typed body.", {"id": "typed-1", "project": "atlas"})
+        before_read = engine.note_read("knowledge/typed.md")
+
+        with self.assertRaises(ValueError):
+            edit_note(engine, {
+                "source": "knowledge/typed.md",
+                "expected_sha256": before_read["sha256"],
+                "edits": [{"old": '"project": "atlas"', "new": '"project": 123'}],
+            })
+        # File on disk must be untouched and still indexed
+        after_read = engine.note_read("knowledge/typed.md")
+        self.assertEqual(after_read["sha256"], before_read["sha256"])
+        with engine.store._connect() as db:
+            row = db.execute("SELECT id FROM records WHERE id='typed-1'").fetchone()
+        self.assertIsNotNone(row)
+
+    def test_12_empty_obsidian_yaml_fields_index_safely(self) -> None:
+        from vesper.sync import SyncEngine
+
+        (self.vault / "knowledge").mkdir(parents=True, exist_ok=True)
+        empty_yaml = self.vault / "knowledge/obsidian-template.md"
+        empty_yaml.write_text(
+            "---\n"
+            "title: Template Note\n"
+            "project:\n"
+            "kind:\n"
+            "status:\n"
+            "updated_at:\n"
+            "---\n"
+            "Template body content.\n",
+            encoding="utf-8",
+        )
+        engine = SyncEngine(self.vault, self.state)
+        res = engine.sync()
+        self.assertEqual(res["warnings"], [])
+        with engine.store._connect() as db:
+            rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM records")]
+        self.assertEqual(len(rows), 1)
+        rec = rows[0]
+        self.assertEqual(rec["kind"], "note")
+        self.assertNotIn("project", rec)
+        self.assertNotIn("status", rec)
+
+        # Privacy field with invalid empty/bogus value must still fail closed
+        bad_vis = self.vault / "knowledge/bad-privacy.md"
+        bad_vis.write_text("---\ntitle: Bad\nvisibility:\n---\nBody.\n", encoding="utf-8")
+        res2 = engine.sync()
+        self.assertTrue(any(w.get("source") == "knowledge/bad-privacy.md" for w in res2["warnings"]))
+
+    def test_13_dedupe_shared_prefix_longer_than_150_chars(self) -> None:
+        from vesper import dedupe
+
+        dedupe.save_settings(self.state, True)
+        prefix = "A" * 200
+        rec1 = {"id": "long-1", "source_sha256": "shaX", "text": prefix + " FIRST TAIL", "text_truncated": True}
+        rec2 = {"id": "long-1", "source_sha256": "shaX", "text": prefix + " SECOND TAIL", "text_truncated": True}
+        dedupe.record_delivered(self.state, "claude", "sess-prefix", [rec1])
+        novel, dup = dedupe.filter_novel(self.state, "claude", "sess-prefix", [rec2])
+        self.assertEqual(len(novel), 1)
+        self.assertEqual(len(dup), 0)
+
+    def test_14_deterministic_utc_timestamps_and_idempotency(self) -> None:
+        import re
+        from vesper.sync import SyncEngine
+
+        ts_re = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        engine = SyncEngine(self.vault, self.state)
+
+        created = engine.note_create(
+            "knowledge/ts-note.md",
+            "Timestamped note.",
+            {"id": "ts-note-1"},
+            idempotency_key="ts-idem-1",
+        )
+        # Replay with same key succeeds despite time passing
+        replayed = engine.note_create(
+            "knowledge/ts-note.md",
+            "Timestamped note.",
+            {"id": "ts-note-1"},
+            idempotency_key="ts-idem-1",
+        )
+        self.assertEqual(created["sha256"], replayed["sha256"])
+
+        with engine.store._connect() as db:
+            note_rec = json.loads(db.execute("SELECT payload FROM records WHERE id='ts-note-1'").fetchone()[0])
+        self.assertRegex(note_rec["created_at"], ts_re)
+        self.assertRegex(note_rec["updated_at"], ts_re)
+
+        task = engine.task_create("tasks/ts-task.md", "Timestamped task.", {"id": "ts-task-1", "owner": "kerem", "status": "active"})
+        self.assertRegex(task["created_at"], ts_re)
+        self.assertRegex(task["updated_at"], ts_re)
+
+        updated = engine.update_task("ts-task-1", 1, {"status": "done"})
+        self.assertRegex(updated["updated_at"], ts_re)
+        self.assertEqual(updated["created_at"], task["created_at"])
+
+    def test_15_turkish_search_edge_cases(self) -> None:
+        from vesper.core_text import _tokens
+
+        for a, b in (
+            ("depodaki", "depo"),
+            ("sokaktaki", "sokak"),
+            ("adresi", "adres"),
+            ("adresini", "adres"),
+            ("adresinde", "adres"),
+            ("projesi", "proje"),
+            ("18.500", "18500"),
+            ("18,500", "18500"),
+            ("veritabanı", "veri tabanı"),
+            ("veritabanında", "veri tabanında"),
+        ):
+            self.assertEqual(_tokens(a), _tokens(b), f"{a!r} != {b!r}")
+        # Decimals stay separate
+        self.assertNotEqual(_tokens("3.35"), {"335"})
+        self.assertNotEqual(_tokens("18.5"), {"185"})
+
+    def test_16_powershell_encoded_command_decoder(self) -> None:
+        import base64
+        import re
+
+        script = r"& 'C:\Python\python.exe' 'C:\vault\.claude\scripts\vesper_bridge.py'"
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        raw = f'powershell.exe -NoProfile -EncodedCommand {encoded}'
+        decoded = "\n".join(base64.b64decode(m).decode("utf-16-le") for m in re.findall(r"-EncodedCommand\s+([A-Za-z0-9+/=]+)", raw))
+        self.assertIn("vesper_bridge.py", decoded)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -435,75 +435,155 @@ class SyncEngine:
             return text, 0
         return self._refuse_or(text, *redact_secrets(text, self.state, preserve_status=True))
 
+    _STRUCTURAL_META_KEYS = frozenset({
+        'id', 'kind', 'visibility', 'status', 'revision', 'created_at', 'updated_at',
+        'due_at', 'source', 'source_sha256', 'completion_contract', 'evidence_refs',
+        'supersedes', 'remote_allowed', 'sensitivity', 'trust', 'generated', 'workspace_readers',
+    })
+
     def _protect_metadata(self, metadata):
         if not self._screens() or not metadata:
             return metadata, 0
         total_redacted = 0
-        protected = dict(metadata)
 
-        for field in ('title', 'next_action', 'completion_criterion'):
-            if field in protected and isinstance(protected[field], str):
-                redacted_text, count = redact_secrets(protected[field], self.state, preserve_status=True)
-                total_redacted += count
-                protected[field] = redacted_text
+        def _redact_scalar(value, key, *, key_context=True):
+            redacted, count = redact_secrets(value, self.state, preserve_status=True)
+            if count > 0:
+                return redacted, count
+            if key_context:
+                _, fallback = redact_secrets(f'{key}: {json.dumps(value, ensure_ascii=False)}', self.state)
+                if fallback > 0:
+                    return '[REDACTED]', fallback
+            return value, 0
 
-        if 'facts' in protected and isinstance(protected['facts'], dict):
-            def _walk_facts(facts_dict):
-                nonlocal total_redacted
-                result = {}
-
-                def _redact_scalar(value, key):
-                    redacted, count = redact_secrets(value, self.state)
-                    if count > 0:
-                        return redacted, count
-                    _, fallback = redact_secrets(f'{key}: {json.dumps(value, ensure_ascii=False)}', self.state)
-                    if fallback > 0:
-                        return '[REDACTED]', fallback
-                    return value, 0
-
-                for k, v in facts_dict.items():
-                    if isinstance(v, str):
-                        result[k], count = _redact_scalar(v, k)
-                        total_redacted += count
-                    elif isinstance(v, dict):
-                        result[k] = _walk_facts(v)
-                    elif isinstance(v, list):
+        def _walk(obj, *, is_root=False):
+            nonlocal total_redacted
+            result = {}
+            for k, v in obj.items():
+                use_key_ctx = not (is_root and k in self._STRUCTURAL_META_KEYS)
+                if isinstance(v, str):
+                    result[k], count = _redact_scalar(v, k, key_context=use_key_ctx)
+                    total_redacted += count
+                elif isinstance(v, dict):
+                    result[k] = _walk(v, is_root=False)
+                elif isinstance(v, list):
+                    def _walk_list(items, key):
+                        nonlocal total_redacted
                         new_list = []
-                        for item in v:
+                        for item in items:
                             if isinstance(item, str):
-                                item_redacted, count = _redact_scalar(item, k)
+                                item_redacted, count = _redact_scalar(item, key, key_context=use_key_ctx)
                                 new_list.append(item_redacted)
                                 total_redacted += count
                             elif isinstance(item, dict):
-                                new_list.append(_walk_facts(item))
+                                new_list.append(_walk(item, is_root=False))
                             elif isinstance(item, list):
-                                new_list.append(_walk_facts({k: item})[k])
+                                new_list.append(_walk_list(item, key))
                             else:
                                 new_list.append(item)
-                        result[k] = new_list
-                    else:
-                        result[k] = v
-                return result
+                        return new_list
+                    result[k] = _walk_list(v, k)
+                else:
+                    result[k] = v
+            return result
 
-            protected['facts'] = _walk_facts(protected['facts'])
-            # A recovery phrase split over the values (a list, a numbered map, one key per
-            # word) is in no single string: the masked facts are read together once more, and
-            # the part of every string a phrase covers is masked; the rest of a string stays.
-            covered = {}
-            for run in _recovery_phrase_spans(protected['facts']):
-                for path, start, end in run:
-                    covered.setdefault(path, []).append((start, end))
-                total_redacted += 1
-            for path, spans in covered.items():
-                node = protected['facts']
-                for part in path[:-1]:
-                    node = node[part]
-                text = node[path[-1]]
-                for start, end in sorted(spans, reverse=True):
-                    text = text[:start] + '[REDACTED]' + text[end:]
-                node[path[-1]] = text
+        protected = _walk(metadata, is_root=True)
+        # A recovery phrase split over values (a list, a numbered map, one key per word)
+        # is in no single string: read the masked metadata together once more and mask
+        # every covered span while preserving the rest of each string.
+        covered = {}
+        for run in _recovery_phrase_spans(protected):
+            for path, start, end in run:
+                covered.setdefault(path, []).append((start, end))
+            total_redacted += 1
+        for path, spans in covered.items():
+            node = protected
+            for part in path[:-1]:
+                node = node[part]
+            text = node[path[-1]]
+            for start, end in sorted(spans, reverse=True):
+                text = text[:start] + '[REDACTED]' + text[end:]
+            node[path[-1]] = text
 
         return self._refuse_or(metadata, protected, total_redacted)
+
+    def _assert_unique_record_id(self, record_id, *, exclude_source=None):
+        """Reject record_id if another indexed or unindexed vault source already uses it."""
+        if not isinstance(record_id, str) or not record_id.strip():
+            return
+        settled_sigs = {}
+        indexed_sources = {}
+        with self.store._connect() as db:
+            row = db.execute('SELECT source FROM markdown_sources WHERE id=?', (record_id,)).fetchone()
+            existing_src = row[0] if row else None
+            if existing_src is None:
+                rec = db.execute('SELECT payload FROM records WHERE id=?', (record_id,)).fetchone()
+                if rec:
+                    existing_src = json.loads(rec[0]).get('source')
+            if existing_src is not None and existing_src != exclude_source:
+                raise ValueError(f'record id {record_id!r} already exists in another source')
+            try:
+                indexed_sources = dict(db.execute('SELECT source, id FROM markdown_sources').fetchall())
+            except sqlite3.Error:
+                indexed_sources = {}
+            try:
+                for src, rid, size, mtime_ns, ctime_ns, ino, payload_sha in db.execute(
+                    'SELECT source, id, size, mtime_ns, ctime_ns, ino, payload_sha256 FROM source_signatures'
+                ):
+                    if payload_sha:
+                        settled_sigs[src] = (rid, (size, mtime_ns, ctime_ns, ino))
+            except sqlite3.Error:
+                settled_sigs = {}
+
+        try:
+            excluded_keys, report = index_exclusions(self.state, self.root)
+            root_excluded = root_keys(report)
+        except Exception:
+            excluded_keys, report, root_excluded = set(), {}, set()
+
+        for directory, dirs, files in os.walk(self.root, followlinks=False):
+            if Path(directory) != self.root and ('.git' in dirs or '.git' in files):
+                dirs.clear()
+                continue
+            dirs[:] = sorted(
+                d for d in dirs
+                if not scan_skips_dir(d, sensitive_excluded) and not (Path(directory) / d).is_symlink()
+            )
+            dirs[:] = [d for d in dirs if _utf8_name(d)]
+            if excluded_keys or root_excluded:
+                dirs[:] = prune_excluded(self.root, directory, dirs, excluded_keys, report, root_excluded)
+            rel_dir = Path(directory).relative_to(self.root)
+            prefix = rel_dir.as_posix() + '/' if rel_dir.parts else ''
+            for name in sorted(files):
+                if scan_skips_file(name) or stamped_copy(name) or not _utf8_name(name):
+                    continue
+                relative = prefix + name
+                if relative == exclude_source:
+                    continue
+                default_id = 'md-' + _hash(relative)[:24]
+                if record_id == default_id and relative not in indexed_sources:
+                    raise ValueError(f'record id {record_id!r} already exists in another source')
+                try:
+                    path, resolved = self._scan_path(relative)
+                    st = os.stat(resolved, follow_symlinks=False)
+                    if not stat.S_ISREG(st.st_mode) or getattr(st, 'st_reparse_tag', 0):
+                        continue
+                except (ValueError, OSError):
+                    continue
+                sig_entry = settled_sigs.get(relative)
+                if sig_entry is not None and sig_entry[1] == _stat_signature(st):
+                    if sig_entry[0] == record_id:
+                        raise ValueError(f'record id {record_id!r} already exists in another source')
+                    continue
+                try:
+                    _raw, metadata, _body, _pw = self._read_source(path, st)
+                except (ValueError, OSError, UnicodeError, RecursionError):
+                    continue
+                if metadata.get('kind') == 'receipt' or metadata.get('generated') is True:
+                    continue
+                effective_id = metadata.get('id') if isinstance(metadata.get('id'), str) and metadata['id'].strip() else default_id
+                if effective_id == record_id:
+                    raise ValueError(f'record id {record_id!r} already exists in another source')
 
     def _record_redactions(self, count):
         if count:
@@ -1741,6 +1821,8 @@ class SyncEngine:
             if before['status'] == 'done' and before['completion_contract'] == 'strict':
                 linked = self._ref_identities(before['evidence_refs']) if 'evidence_refs' in changes else None
             metadata.update(changes)
+            if 'updated_at' not in changes:
+                metadata['updated_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
             metadata['revision'] = expected_revision + 1
             # The criterion is judged as it stood before completion, so neither it nor the
             # opt-in can arrive with the closing update. Compared exactly, as stored.
@@ -2001,6 +2083,11 @@ class SyncEngine:
         from vesper.notes import _idempotency_path, _journal_idempotency, _replay_idempotency, _request_digest, _seal_idempotency
         fingerprint = _request_digest({'operation': 'note-create', 'source': source,
                                        'text': text, 'metadata': metadata})
+        now_ts = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        if 'created_at' not in metadata:
+            metadata['created_at'] = now_ts
+        if 'updated_at' not in metadata:
+            metadata['updated_at'] = metadata['created_at']
         text, redacted = self._protect(text)
         metadata, meta_redacted = self._protect_metadata(metadata)
         redacted += meta_redacted
@@ -2028,12 +2115,7 @@ class SyncEngine:
                 if path.exists():
                     raise ValueError('source exists; preserve and edit deliberately')
                 record_id = metadata.get('id', 'md-' + _hash(source)[:24])
-                existing_src = db.execute('SELECT source FROM markdown_sources WHERE id=?', (record_id,)).fetchone()
-                if existing_src is None:
-                    existing_row = db.execute('SELECT payload FROM records WHERE id=?', (record_id,)).fetchone()
-                    existing_src = (json.loads(existing_row[0]).get('source'),) if existing_row else None
-                if existing_src is not None and existing_src[0] != source:
-                    raise ValueError(f'record id {record_id!r} already exists in another source')
+                self._assert_unique_record_id(record_id, exclude_source=source)
                 if idempotency_file:
                     _journal_idempotency(idempotency_file, journal, fingerprint, 'pending')
                 self._intent(source, None, intended, 'note')
@@ -2077,7 +2159,7 @@ class SyncEngine:
         if set(metadata) - allowed:
             raise ValueError('unsupported task metadata')
         metadata = dict(metadata)
-        now_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        now_date = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         if 'updated_at' not in metadata:
             metadata['updated_at'] = now_date
         if 'created_at' not in metadata:
@@ -2115,8 +2197,9 @@ class SyncEngine:
         with self.store._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             refuse_unicode_alias(self.root, source)
-            if path.exists() or db.execute('SELECT 1 FROM records WHERE id=?', (metadata['id'],)).fetchone():
+            if path.exists():
                 raise ValueError('task source or id exists; use task-update')
+            self._assert_unique_record_id(metadata['id'], exclude_source=source)
             self._intent(source, None, intended, 'task')
         result = self.sync()
         if self._source_issues(result, source, metadata['id']):
