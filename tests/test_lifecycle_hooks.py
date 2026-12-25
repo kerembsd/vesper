@@ -34,6 +34,10 @@ def _clean_env(home: Path) -> dict[str, str]:
         if not k.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "BEYIN_", "VESPER_"))
     }
     env["HOME"] = str(home)
+    env["USERPROFILE"] = str(home)
+    if home.drive:
+        env["HOMEDRIVE"] = home.drive
+        env["HOMEPATH"] = str(home)[len(home.drive):]
     env["XDG_STATE_HOME"] = str(home / ".local" / "state")
     env["TMPDIR"] = str(home / "tmp")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -234,7 +238,8 @@ class LifecycleHooksTest(unittest.TestCase):
         settings = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
         cmd_str = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         hook_res = subprocess.run(
-            ["sh", "-c", cmd_str],
+            cmd_str,
+            shell=True,
             cwd=str(ext_repo),
             env=self.env,
             input=json.dumps({"hook_event_name": "SessionStart", "session_id": "br1", "cwd": str(ext_repo)}),
